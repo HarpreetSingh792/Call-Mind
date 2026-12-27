@@ -82,7 +82,7 @@ Written to each language's AOSP Dialer and Contacts terms (glossaries in `docs/l
 | `importContactsMessage`, `deleteContactMessage`, `deleteContactsMessage`, `deleteCallsMessage` | Describe data being removed or saved. |
 | The call background page (`callBackground*`, `photoStyle*`, `buttonTint*`, `colour*`, `effects*Note`, `photoMoveHint`, `preview*`) | New in all four, and in Arabic and French: see the Italian notes under "Wording choices to confirm" for where each one shows. |
 | `mute`, `hold`, `addCall`, `speaker` | Under round in-call buttons: shortened (de Stumm, Halten, Hinzufügen; ru Без звука, Удержать, Добавить; es Silenciar, Retener, Añadir). |
-| Russian plurals (`deleteCallsTitle`, `contactsCount`, `recordingsSaved`, `autoDeleteDays`...) and `missed_calls` (`values-ru`) | one/few/many forms; 1 reads "1 вызов" rather than a number-less singular. |
+| Russian plurals (`deleteCallsTitle`, `contactsCount`, `recordingsSaved`, `autoDeleteDays`...) | one/few/many forms; 1 reads "1 вызов" rather than a number-less singular. |
 | Turkish messages with a name or number | Suffixes can't attach to a placeholder, so they are rephrased ("{name} silinsin mi?", "Kaldır: {item}", "Aramayı bitir: {name}"). Check they read naturally. |
 | `contactLabel` | Gendered relation labels (de Freund, Verwandter; es Hijo/a, Amigo/a; ru Друг, Родственник). |
 | `answerVerb`, `declineVerb`, `swipeUpHint`, `swipeUpDownHint` | Screen-reader hint built from a verb: de "um anzunehmen", tr "yanıtlamak için". |
@@ -133,7 +133,7 @@ Contributed by goalene24-sudo (issue #263, December 2026) for One Dialer's `app_
 | Not from the contributor: `keypadLatinLetters`, `couldNotDeleteContacts`, `reorderFavourites`, `swapVideos`, `whenToAnnounce`, `announceOn*`, `answerInBanner*`, `callButtonLabels*`, `callScreenDetails*`, `proximitySensor*`, `ringPopupOff*`, `xiaomiPopups*`, `supportThanksTitle`, `rateOnPlay`, `shareApp*`, `lagSuggestMessage`, `reduce`, `feedbackBugBody`, `joinDiscord*`, `androidSettings*`, `callRecordingSubtitle`, `blockAndFilterSubtitle`, `contactsSettingsSubtitle`, `simpleKeypad`, `keypadStyle*`, `private_contact` (`values-ar`) | Added to English after the contribution. `xiaomiPopupsAsk` quotes MIUI/HyperOS's Arabic Other permissions rows. |
 | Retranslated because the English changed: `incomingFootnote`, `systemFlashSubtitle`, `hideContactNumbersSubtitle`, `vibrateAnswerEnd`, `autoAnswer*`, `speakerDefaultSubtitle`, `displaySizeApp`, `displaySizeNavBar`, `splashIconSubtitle`, `navBarGlassSubtitle`, `answerButtonsSubtitle`, `incomingCallsSubtitle`, `answerEndCallsSubtitle`, `sectionBlocking`, `backUpRestoreSubtitle`, `restoreBackupSubtitle`, `backupFootnote`, `vipRingSubtitle`, `vipDndHint`, `quickCallingSubtitle`, `keypadSettingsSubtitle`, `blocklistSubtitle`, `allowlistSubtitle` | Short one-line rewrites; `backupFootnote` must stay accurate. |
 | Keypad letters (`keyLetters` in `lib/features/keypad/t9.dart`) | The keys print ETSI ES 202 130's Arabic layout (2 ب ت ث، 3 ا ء، 4 س ش ص ض، 5 د ذ ر ز، 6 ج ح خ، 7 ن ه و ي، 8 ف ق ك ل م، 9 ط ظ ع غ). Check it matches the phones Arabic speakers know. |
-| Plurals (`deleteCallsTitle`, `contactsCount`, `missed_calls`...) | zero/one/two/few/many/other; 3–10 take a plural noun, 11–99 a singular one. |
+| Plurals (`deleteCallsTitle`, `contactsCount`...) | zero/one/two/few/many/other; 3–10 take a plural noun, 11–99 a singular one. |
 
 ## French
 

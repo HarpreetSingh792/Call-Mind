@@ -202,6 +202,11 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
                 inBackground(result) { CallLogSource.delete(context, ids) }
             }
             "markMissedRead" -> inBackground(result) {
+                // Not seen under the lock screen, where the app resumes for a moment as the call screen
+                // closes. Asked twice: just after unlocking it can still say locked.
+                val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+                if (keyguard.isKeyguardLocked) android.os.SystemClock.sleep(1_000)
+                if (keyguard.isKeyguardLocked) return@inBackground null
                 CallLogSource.markMissedRead(context).also { MissedCallNotifier.cancel(context) }
             }
             // Its own thread, not the call log's queue: it must not wait behind a slow read of the whole log.

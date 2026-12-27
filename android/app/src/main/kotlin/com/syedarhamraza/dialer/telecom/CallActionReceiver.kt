@@ -19,7 +19,8 @@ class CallActionReceiver : BroadcastReceiver() {
             Thread {
                 try {
                     // Swiped after the app lost call-log access (no longer the default dialer): nothing to mark.
-                    runCatching { CallLogSource.markMissedRead(context) }
+                    val id = intent.getLongExtra(EXTRA_LOG_ID, -1).takeIf { it >= 0 }
+                    runCatching { MissedCallNotifier.dismissed(context, id) }
                 } finally {
                     result.finish()
                 }
@@ -71,6 +72,7 @@ class CallActionReceiver : BroadcastReceiver() {
         const val ACTION_OPEN = "com.syedarhamraza.dialer.OPEN_CALL"
         const val ACTION_MISSED_DISMISSED = "com.syedarhamraza.dialer.MISSED_DISMISSED"
         const val EXTRA_CALL_ID = "call_id"
+        const val EXTRA_LOG_ID = "log_id"
         private const val TAG = "CallActionReceiver"
 
         /**

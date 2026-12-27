@@ -232,19 +232,20 @@ object CallLogSource {
         )
     }
 
-    /** Marks missed calls as seen, like opening Recents does in Samsung's dialer; how many it marked. */
-    fun markMissedRead(context: Context): Int {
+    /** Marks missed calls as seen, like opening Recents does in Samsung's dialer, or only the one with [id]; how many it marked. */
+    fun markMissedRead(context: Context, id: Long? = null): Int {
         val values = ContentValues().apply {
             put(Calls.NEW, 0)
             put(Calls.IS_READ, 1)
         }
         return context.contentResolver.update(
-            Calls.CONTENT_URI, values, "${Calls.TYPE} = ? AND ${Calls.NEW} = 1", arrayOf(Calls.MISSED_TYPE.toString()),
+            Calls.CONTENT_URI, values, "${Calls.TYPE} = ? AND ${Calls.NEW} = 1" + (id?.let { " AND ${Calls._ID} = $it" } ?: ""),
+            arrayOf(Calls.MISSED_TYPE.toString()),
         )
     }
 
     /** [caller]: who it was, as Recents shows them; blank when hidden. */
-    data class Missed(val number: String, val caller: String, val date: Long)
+    data class Missed(val id: Long, val number: String, val caller: String, val date: Long)
 
     /** Unseen missed calls, newest first. */
     fun unseenMissed(context: Context): List<Missed> {
@@ -255,7 +256,7 @@ object CallLogSource {
         NumberDisplay.refresh(context)
         context.contentResolver.query(
             readUri,
-            arrayOf(Calls.NUMBER, Calls.CACHED_NAME, Calls.DATE, Calls.PHONE_ACCOUNT_COMPONENT_NAME, Calls.PHONE_ACCOUNT_ID, Calls.NUMBER_PRESENTATION),
+            arrayOf(Calls.NUMBER, Calls.CACHED_NAME, Calls.DATE, Calls.PHONE_ACCOUNT_COMPONENT_NAME, Calls.PHONE_ACCOUNT_ID, Calls.NUMBER_PRESENTATION, Calls._ID),
             "${Calls.TYPE} = ? AND ${Calls.NEW} = 1",
             arrayOf(Calls.MISSED_TYPE.toString()),
             "${Calls.DATE} DESC",
@@ -265,7 +266,7 @@ object CallLogSource {
                 // Just logged, so the contact's name is still current.
                 val caller = c.getString(1)?.takeIf { it.isNotBlank() }
                     ?: if (c.getInt(5) == Calls.PRESENTATION_ALLOWED) networkNames[NumberKey.of(number)] ?: number else ""
-                out += Missed(number, NetworkNames.shown(context, caller, "${c.getString(3)}|${c.getString(4)}"), c.getLong(2))
+                out += Missed(c.getLong(6), number, NetworkNames.shown(context, caller, "${c.getString(3)}|${c.getString(4)}"), c.getLong(2))
             }
         }
         return out
