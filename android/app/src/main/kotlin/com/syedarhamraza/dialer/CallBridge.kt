@@ -214,6 +214,11 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
                 inBackground(result) { CallLogSource.delete(context, ids) }
             }
             "markMissedRead" -> inBackground(result) {
+                // Not seen under the lock screen, where the app resumes for a moment as the call screen
+                // closes. Asked twice: just after unlocking it can still say locked.
+                val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+                if (keyguard.isKeyguardLocked) android.os.SystemClock.sleep(1_000)
+                if (keyguard.isKeyguardLocked) return@inBackground null
                 // Set before marking: the change it fires can arrive before the update returns.
                 seenMark = CallLogSource.shape(context) to android.os.SystemClock.uptimeMillis() + 2_000
                 if (CallLogSource.markMissedRead(context) == 0) seenMark = null
