@@ -208,6 +208,8 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
             "getNewestCalls" -> inBackground(result) {
                 val start = android.os.SystemClock.uptimeMillis()
                 CallLogSource.newest(context, call.argument<Number>("id")!!.toLong(), call.argument<Number>("count")!!.toInt())
+                    // For the stale list report: whether this process is new.
+                    ?.plus("processMs" to android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis())
                     .also { LagDiagnostics.operation(engineName, "call_log_newest", android.os.SystemClock.uptimeMillis() - start) }
             }
             "getPhotos" -> inBackground(result) {

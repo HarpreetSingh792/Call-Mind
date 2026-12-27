@@ -55,6 +55,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   final _backdrop = BackdropKey();
 
   late final StreamSubscription<CallSnapshot> _calling;
+  bool _wasAway = false;
 
   /// Built once, so switching tabs (a rebuild of this shell) doesn't rebuild the Calls list.
   // Scrolling Calls by hand drops the keypad so the list has the screen.
@@ -132,7 +133,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _wasAway |= state == AppLifecycleState.hidden; // not just under the notification shade
     if (state != AppLifecycleState.resumed) return;
+    if (_wasAway) CallLogRepository.instance.returned();
+    _wasAway = false;
     CallLogRepository.instance.refresh();
     if (_tab == 0) CallLogRepository.instance.markMissedSeen();
     // Not over a page or another dialog.

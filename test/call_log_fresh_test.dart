@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dialer/app/main_shell.dart';
+import 'package:dialer/core/crash_reporting.dart';
 import 'package:dialer/core/telecom/telecom_bridge.dart';
 import 'package:dialer/features/recents/call_log.dart';
 import 'package:dialer/features/recents/call_log_repository.dart';
@@ -24,6 +25,12 @@ class _Phone {
   /// How long the whole log takes to read; the rows are the ones it held when the read began.
   var fullRead = Duration.zero;
   var fullReads = 0;
+
+  /// How long reading the newest calls takes.
+  var quickRead = Duration.zero;
+
+  /// How long the app's process had been running by then.
+  var processMs = 3600000;
 
   /// How long a deletion takes.
   var deletion = Duration.zero;
@@ -51,7 +58,9 @@ class _Phone {
         case 'getNewestCalls':
           final ids = [for (final row in log) row['id']! as int]..sort((a, b) => b - a);
           if (call.arguments['id'] == (ids.firstOrNull ?? 0) && call.arguments['count'] == ids.length) return null;
-          return {'ids': Int64List.fromList(ids), 'rows': log.take(50).toList()};
+          final newest = log.take(50).toList();
+          if (quickRead > Duration.zero) await Future<void>.delayed(quickRead);
+          return {'ids': Int64List.fromList(ids), 'rows': newest, 'processMs': processMs};
         case 'deleteCalls':
           await Future<void>.delayed(deletion);
           (call.arguments['ids'] as List).cast<int>().forEach(remove);
@@ -64,12 +73,12 @@ class _Phone {
   }
 
   /// Logs a call, newest first, without telling the app.
-  void logCall(int id, String number, {String type = 'missed', Duration ago = Duration.zero}) => log = [
+  void logCall(int id, String number, {String type = 'missed', Duration ago = Duration.zero, DateTime? at}) => log = [
     {
       'id': id,
       'number': number,
       'type': type,
-      'date': DateTime.now().subtract(ago).millisecondsSinceEpoch,
+      'date': (at ?? DateTime.now()).subtract(ago).millisecondsSinceEpoch,
       'presentation': 'allowed',
     },
     ...log,
@@ -321,6 +330,97 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(repo.calls.value, same(list));
     expect(phone.fullReads, reads);
+  });
+
+  group('a late call is reported', () {
+    final reports = <String>[];
+    setUp(() {
+      reports.clear();
+      onReport = reports.add;
+    });
+    tearDown(() {
+      onReport = null;
+      CallLogRepository.now = DateTime.now;
+    });
+
+    /// The test's clock, which starts in 2015, from now on.
+    DateTime Function() clockOf(WidgetTester tester) {
+      final (real, fake) = (DateTime.now(), tester.binding.clock.now());
+      return () => real.add(tester.binding.clock.now().difference(fake));
+    }
+
+    /// Lets the quick read answer only after [wait], as on a phone where it's slow.
+    Future<void> comeBackSlow(WidgetTester tester, Duration wait) async {
+      phone.quickRead = wait;
+      await comeBack(tester);
+      await tester.pump(wait);
+      await tester.pump(wait);
+    }
+
+    Iterable<String> problems() => reports.where((r) => r.startsWith('StaleCalls'));
+
+    testWidgets('once a day, with its timings and nothing about the call', (tester) async {
+      final now = CallLogRepository.now = clockOf(tester);
+      await open(tester);
+      await lock(tester);
+      phone.logCall(2, '0300 2222222', at: now());
+      await tester.pump(const Duration(seconds: 3));
+      await comeBackSlow(tester, const Duration(seconds: 2));
+      expect(shown(), [2, 1]);
+      expect(problems(), ['StaleCalls: StaleCalls: returned']);
+      expect(reports, containsAll(['calls_stale_ms=2000', 'calls_read_ms=2000']));
+      expect(reports.join(), isNot(contains('0300')));
+
+      await lock(tester);
+      phone.logCall(3, '0300 3333333', at: now());
+      await tester.pump(const Duration(seconds: 3));
+      await comeBackSlow(tester, const Duration(seconds: 2));
+      expect(shown(), [3, 2, 1]);
+      expect(problems(), hasLength(1));
+    });
+
+    testWidgets('saying whether the process was new', (tester) async {
+      for (final (age, how) in [(2500, 'new process'), (3600000, 'new engine')]) {
+        final now = CallLogRepository.now = clockOf(tester);
+        repo.calls.value = [CallLogEntry.fromMap(phone.log.last)];
+        phone
+          ..log = [phone.log.last]
+          ..logCall(2, '0300 2222222', at: now())
+          ..quickRead = const Duration(seconds: 2)
+          ..processMs = age;
+        await tester.pump(const Duration(seconds: 1));
+        repo.preloadCached().ignore();
+        await tester.pump(const Duration(seconds: 3));
+        expect(shown(), [2, 1]);
+        expect(reports, contains('calls_open=$how'));
+      }
+    });
+
+    testWidgets('but not a quick one, nor one that ended after the app opened', (tester) async {
+      final now = CallLogRepository.now = clockOf(tester);
+      await open(tester);
+      await lock(tester);
+      phone.logCall(2, '0300 2222222', at: now());
+      await tester.pump(const Duration(seconds: 3));
+      await comeBack(tester);
+      expect(shown(), [2, 1]);
+      expect(problems(), isEmpty);
+
+      // Rings while the app opens: logged once it's over, from when it began to ring.
+      await lock(tester);
+      final rang = now();
+      await phone.calls({'call-1': 'ringing'});
+      await tester.pump(const Duration(seconds: 3));
+      await comeBack(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await phone.calls({'call-1': 'disconnected'});
+      phone.logCall(3, '0300 3333333', at: rang);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(shown(), [3, 2, 1]);
+      expect(problems(), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 
   group('a list being used', () {

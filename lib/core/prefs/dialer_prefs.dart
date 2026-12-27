@@ -753,6 +753,15 @@ class DialerPrefs {
     await _prefs.setBool('simple_keypad', value);
   }
 
+  /// Whether it's been a day since this last answered true for [key].
+  Future<bool> onceADay(String key) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = await _prefs.getInt(key) ?? 0;
+    if (now >= last && now - last < Duration.millisecondsPerDay) return false;
+    await _prefs.setInt(key, now);
+    return true;
+  }
+
   Future<void> setEmptyCall(String value) async {
     emptyCall.value = value;
     await _prefs.setString('empty_call', value);

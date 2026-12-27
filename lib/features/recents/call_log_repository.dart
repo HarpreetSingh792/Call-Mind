@@ -74,8 +74,10 @@ class CallLogRepository {
   /// Before the first frame, so a cold start opens on a full Recents rather than filling it a few
   /// frames later. Capped: a slow disk never holds the launch screen up.
   Future<void> preloadCached() {
+    _opened = (now(), true);
     final cached = _showCached();
-    refresh(after: cached); // what was logged since; the frame doesn't wait for it
+    // What was logged since; the frame doesn't wait for it, nor it for a disk that hangs.
+    refresh(after: cached.timeout(const Duration(seconds: 1), onTimeout: () {}));
     return cached.timeout(const Duration(milliseconds: 150), onTimeout: () {});
   }
 
@@ -170,6 +172,7 @@ class CallLogRepository {
     if (!hasAccess.value) return;
     _refreshes++;
     final deletions = _deletions;
+    final asked = now();
     final (id, count) = switch (_shape) {
       (final id, final count, final list) when identical(list, calls.value) => (id, count),
       _ => (-1, 0), // any other list is brought up to date
@@ -185,7 +188,8 @@ class CallLogRepository {
       if (e.code != 'NO_PERMISSION') reportOnce('call_log_newest', e, stack);
       return;
     }
-    if (answer == null) return;
+    if (answer == null) return _noteStale(calls.value, asked);
+    if (answer['processMs'] case final int age) _processStart = now().subtract(Duration(milliseconds: age));
     if (deletions != _deletions) {
       refresh(); // read before a deletion: it may still have those calls
       return;
@@ -202,8 +206,10 @@ class CallLogRepository {
     final under = _whole ?? calls.value;
     _whole = null;
     final list = [...newest, ...under.where((c) => stays(c.id))];
-    if (!sameCalls(list, calls.value)) calls.value = list;
+    final before = calls.value;
+    if (!sameCalls(list, before)) calls.value = list;
     loaded.value = true;
+    _noteStale(before, asked);
     _keep([...rows, ..._savedRows.where((r) => stays(r['id']))], [...newest, ..._saved.where((c) => stays(c.id))]);
     // More calls came than it reads: the whole log has the rest.
     final known = under.fold(0, (id, c) => math.max(id, c.id));
@@ -226,6 +232,7 @@ class CallLogRepository {
     };
     final ended = _live.difference(live).isNotEmpty;
     _live = live;
+    if (ended || live.isNotEmpty) _opened = null; // logged late because it was still going on
     if (!ended) return;
     for (final timer in _afterCall) {
       timer.cancel();
@@ -235,11 +242,61 @@ class CallLogRepository {
     ];
   }
 
+  @visibleForTesting
+  static DateTime Function() now = DateTime.now;
+
+  /// When the app was last opened and whether it had to start, until [_noteStale] has no more to check.
+  (DateTime, bool)? _opened;
+  bool _openNoted = false;
+  DateTime? _processStart;
+
+  /// The app is back on screen after being out of sight.
+  void returned() {
+    _opened = _live.isEmpty && !_afterCall.any((t) => t.isActive) ? (now(), false) : null;
+    _openNoted = false;
+  }
+
+  /// Notes on every report how up to date the list was when the app last opened, and reports a call that
+  /// was over before then but took over a second to show ([before] is the list without it). Timings only.
+  void _noteStale(List<CallLogEntry> before, DateTime asked) {
+    final opened = _opened;
+    if (opened == null) return;
+    final (at, started) = opened;
+    final took = now().difference(at);
+    if (took.inMinutes > 0) {
+      _opened = null; // Android's notice takes 10 seconds and the slowest read 14: later is something else
+      return;
+    }
+    final newest = before.firstOrNull?.date;
+    final stale =
+        newest != null && calls.value.any((c) => c.date.isAfter(newest) && c.date.add(c.duration).isBefore(at));
+    if (_openNoted && !stale) return;
+    _openNoted = true;
+    final newProcess = _processStart != null && at.difference(_processStart!).inSeconds < 10;
+    final how = !started
+        ? 'returned'
+        : newProcess
+        ? 'new process'
+        : 'new engine';
+    reportKeys({
+      'calls_open': how,
+      'calls_stale_ms': stale ? '${took.inMilliseconds}' : '0',
+      'calls_read_ms': '${now().difference(asked).inMilliseconds}',
+    });
+    if (stale && took.inSeconds > 0) _reportStale(how);
+  }
+
+  Future<void> _reportStale(String how) async {
+    if (!await DialerPrefs.instance.onceADay('stale_calls_reported')) return;
+    reportOnce('StaleCalls', ReportedFailure('StaleCalls', how), StackTrace.current);
+  }
+
   Future<void> _read() async {
     final diagnosticTimer = Stopwatch()..start();
     LagDiagnostics.instance.action(DiagnosticAction.callLogLoad);
     final revision = ++_revision;
     final refreshes = _refreshes;
+    final asked = now();
     _loads++;
     try {
       final log = await TelecomBridge.instance.getCallLog();
@@ -258,7 +315,11 @@ class CallLogRepository {
         _whole = null;
       }
       // Unchanged rows (a change elsewhere in the log) rebuild nothing.
-      if (!shown && !sameCalls(loaded, calls.value)) calls.value = loaded;
+      if (!shown && !sameCalls(loaded, calls.value)) {
+        final before = calls.value;
+        calls.value = loaded;
+        _noteStale(before, asked);
+      }
       hasAccess.value = true;
       this.loaded.value = true;
     } on PlatformException catch (e) {
