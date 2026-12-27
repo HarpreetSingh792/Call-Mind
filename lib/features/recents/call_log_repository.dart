@@ -15,6 +15,7 @@ import '../../core/diagnostics/lag_diagnostics.dart';
 import '../../core/prefs/dialer_prefs.dart';
 import '../../core/telecom/call_info.dart';
 import '../../core/telecom/telecom_bridge.dart';
+import '../blocking/blocking_repository.dart';
 import 'call_log.dart';
 import '../../l10n/l10n.dart';
 
@@ -375,10 +376,15 @@ class CallLogRepository {
     return null;
   }
 
-  /// The most recently dialled number, for the keypad's empty-call-button redial.
-  String? get lastDialled {
+  /// The number the keypad's empty Call button fills in ([DialerPrefs.emptyCall]): the newest call's,
+  /// or the newest outgoing one's, that can be called back; null when there's none.
+  String? get redialNumber {
+    final any = DialerPrefs.instance.emptyCall.value == 'last';
     for (final c in calls.value) {
-      if (c.type == CallType.outgoing && c.number.isNotEmpty) return c.number;
+      if (c.number.isEmpty || c.isPrivate || c.isApp || c.type == CallType.blocked) continue;
+      if (c.type == CallType.outgoing) return c.number;
+      // A caller blocked since counts as blocked, as Calls hides them.
+      if (any && !BlockingRepository.instance.isBlocked(c.number)) return c.number;
     }
     return null;
   }

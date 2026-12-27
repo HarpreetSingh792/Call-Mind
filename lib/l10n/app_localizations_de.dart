@@ -2521,6 +2521,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'Nur auf Telefonen mit zwei SIMs';
 
   @override
+  String get emptyCall => 'Anruftaste ohne Nummer';
+
+  @override
+  String get emptyCallSubtitle => 'Setzt diese Nummer ein';
+
+  @override
+  String get emptyCallOutgoing => 'Letzter ausgehender';
+
+  @override
+  String get emptyCallLast => 'Letzter Anruf';
+
+  @override
   String get simpleKeypad => 'Einfache Wähltastatur';
 
   @override

@@ -2520,6 +2520,18 @@ class AppLocalizationsEs extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'Solo en teléfonos con dos SIM';
 
   @override
+  String get emptyCall => 'Botón de llamada sin número';
+
+  @override
+  String get emptyCallSubtitle => 'Escribe este número';
+
+  @override
+  String get emptyCallOutgoing => 'Última llamada saliente';
+
+  @override
+  String get emptyCallLast => 'Última llamada';
+
+  @override
   String get simpleKeypad => 'Teclado simple';
 
   @override

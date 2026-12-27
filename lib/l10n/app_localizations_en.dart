@@ -2487,6 +2487,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'Only on phones with two SIMs';
 
   @override
+  String get emptyCall => 'Empty Call button';
+
+  @override
+  String get emptyCallSubtitle => 'Fills in this number';
+
+  @override
+  String get emptyCallOutgoing => 'Last outgoing call';
+
+  @override
+  String get emptyCallLast => 'Last call';
+
+  @override
   String get simpleKeypad => 'Simple keypad';
 
   @override
