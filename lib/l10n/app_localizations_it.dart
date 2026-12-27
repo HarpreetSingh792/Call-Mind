@@ -2518,6 +2518,18 @@ class AppLocalizationsIt extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'Solo sui telefoni con due SIM';
 
   @override
+  String get emptyCall => 'Pulsante Chiama senza numero';
+
+  @override
+  String get emptyCallSubtitle => 'Inserisce questo numero';
+
+  @override
+  String get emptyCallOutgoing => 'Ultima in uscita';
+
+  @override
+  String get emptyCallLast => 'Ultima chiamata';
+
+  @override
   String get simpleKeypad => 'Tastierino semplice';
 
   @override

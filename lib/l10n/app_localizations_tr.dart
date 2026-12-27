@@ -2497,6 +2497,18 @@ class AppLocalizationsTr extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'Yalnızca iki SIM\'li telefonlarda';
 
   @override
+  String get emptyCall => 'Numarasız Ara düğmesi';
+
+  @override
+  String get emptyCallSubtitle => 'Bu numarayı doldurur';
+
+  @override
+  String get emptyCallOutgoing => 'Son giden arama';
+
+  @override
+  String get emptyCallLast => 'Son arama';
+
+  @override
   String get simpleKeypad => 'Sade tuş takımı';
 
   @override

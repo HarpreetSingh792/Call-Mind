@@ -2509,6 +2509,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'على الهواتف ذات الشريحتين فقط';
 
   @override
+  String get emptyCall => 'زر الاتصال بدون رقم';
+
+  @override
+  String get emptyCallSubtitle => 'يُدخل هذا الرقم';
+
+  @override
+  String get emptyCallOutgoing => 'آخر مكالمة صادرة';
+
+  @override
+  String get emptyCallLast => 'آخر مكالمة';
+
+  @override
   String get simpleKeypad => 'لوحة أرقام بسيطة';
 
   @override

@@ -2522,6 +2522,18 @@ class AppLocalizationsFr extends AppLocalizations {
       'Seulement sur les téléphones à deux SIM';
 
   @override
+  String get emptyCall => 'Bouton Appeler sans numéro';
+
+  @override
+  String get emptyCallSubtitle => 'Saisit ce numéro';
+
+  @override
+  String get emptyCallOutgoing => 'Dernier appel sortant';
+
+  @override
+  String get emptyCallLast => 'Dernier appel';
+
+  @override
   String get simpleKeypad => 'Clavier simple';
 
   @override

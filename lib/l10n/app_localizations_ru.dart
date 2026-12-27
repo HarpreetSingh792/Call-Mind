@@ -2540,6 +2540,18 @@ class AppLocalizationsRu extends AppLocalizations {
   String get keypadSimButtonsOneSim => 'Только на телефонах с двумя SIM';
 
   @override
+  String get emptyCall => 'Кнопка вызова без номера';
+
+  @override
+  String get emptyCallSubtitle => 'Подставляет этот номер';
+
+  @override
+  String get emptyCallOutgoing => 'Последний исходящий';
+
+  @override
+  String get emptyCallLast => 'Последний вызов';
+
+  @override
   String get simpleKeypad => 'Простая клавиатура';
 
   @override

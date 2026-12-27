@@ -64,22 +64,10 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
     private val main = Handler(Looper.getMainLooper())
 
     private val callLogObserver = object : ContentObserver(main) {
-        override fun onChange(selfChange: Boolean) {
-            val marked = seenMark
-            if (marked == null || android.os.SystemClock.uptimeMillis() > marked.second) {
-                return methods.invokeMethod("onCallLogChanged", null)
-            }
-            // Maybe only our own "seen" mark, which Recents doesn't show: re-reading the whole log for
-            // it took seconds on some phones. A call logged or deleted meanwhile changes the shape.
-            Thread {
-                val changed = runCatching { CallLogSource.shape(context) != marked.first }.getOrDefault(true)
-                if (changed) main.post { seenMark = null; methods.invokeMethod("onCallLogChanged", null) }
-            }.start()
-        }
+        // Every one, our own "seen" mark's too: only Dart knows which calls Recents already shows.
+        override fun onChange(selfChange: Boolean) = methods.invokeMethod("onCallLogChanged", null)
     }
 
-    /** The log's shape just after [CallLogSource.markMissedRead] marked calls seen, and until when it counts. */
-    @Volatile private var seenMark: Pair<Pair<Long, Int>, Long>? = null
     private var watchingCallLog = false
 
     /** Set by [MainActivity]: starts another app's screen from the activity rather than the application. */
@@ -219,10 +207,15 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
                 val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
                 if (keyguard.isKeyguardLocked) android.os.SystemClock.sleep(1_000)
                 if (keyguard.isKeyguardLocked) return@inBackground null
-                // Set before marking: the change it fires can arrive before the update returns.
-                seenMark = CallLogSource.shape(context) to android.os.SystemClock.uptimeMillis() + 2_000
-                if (CallLogSource.markMissedRead(context) == 0) seenMark = null
-                MissedCallNotifier.cancel(context)
+                CallLogSource.markMissedRead(context).also { MissedCallNotifier.cancel(context) }
+            }
+            // Its own thread, not the call log's queue: it must not wait behind a slow read of the whole log.
+            "getNewestCalls" -> inBackground(result) {
+                val start = android.os.SystemClock.uptimeMillis()
+                CallLogSource.newest(context, call.argument<Number>("id")!!.toLong(), call.argument<Number>("count")!!.toInt())
+                    // For the stale list report: whether this process is new.
+                    ?.plus("processMs" to android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis())
+                    .also { LagDiagnostics.operation(engineName, "call_log_newest", android.os.SystemClock.uptimeMillis() - start) }
             }
             "getPhotos" -> inBackground(result) {
                 // Its own thread: behind the contacts or call-log read (seconds), avatars waited for it.

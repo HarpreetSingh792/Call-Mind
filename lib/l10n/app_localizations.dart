@@ -4478,6 +4478,30 @@ abstract class AppLocalizations {
   /// **'Only on phones with two SIMs'**
   String get keypadSimButtonsOneSim;
 
+  /// No description provided for @emptyCall.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty Call button'**
+  String get emptyCall;
+
+  /// No description provided for @emptyCallSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fills in this number'**
+  String get emptyCallSubtitle;
+
+  /// No description provided for @emptyCallOutgoing.
+  ///
+  /// In en, this message translates to:
+  /// **'Last outgoing call'**
+  String get emptyCallOutgoing;
+
+  /// No description provided for @emptyCallLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Last call'**
+  String get emptyCallLast;
+
   /// No description provided for @simpleKeypad.
   ///
   /// In en, this message translates to:
