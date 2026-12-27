@@ -204,6 +204,23 @@ style does, so no banner stays on top (`DialerInCallService.openRinging`). Leavi
 it rings brings the banner back. Answer keeps the call in the banner only where it has somewhere to
 stay (`keepsAnswered`: vivo's island, or a Live Alert); anywhere else it opens the call screen.
 
+### When a call ends
+
+A call is over once its state is `STATE_DISCONNECTED` (`CallManager`'s callback), as in AOSP Dialer, not at
+`onCallRemoved`, which a slow phone may never get: Telecom unbinds 2 s after the last call, and Android drops
+it if the app hasn't handled the end by then. "Call ended" then stayed up until the next call.
+
+- Already over when it's added (the app was slow to start): an incoming one opens nothing. Android 14 and
+  older never send `onCallRemoved` for it.
+- Nobody answered (`rangOut`, whatever reason the phone gives): the call screen closes at once, leaving
+  the lock screen and the missed-call notification. The ringing card or vivo's island goes at the same time.
+- Any other call: the screen says why it ended for 2 s, or 0.6 s if you hung up.
+- Missed calls count as seen only while the phone is unlocked (`CallBridge`'s `markMissedRead`): closing
+  the call screen resumes an app left open under the lock screen for a moment, which cleared the notification.
+
+To see it on a phone, lock it and add `--ei missed_after 5` to the fake Test line's broadcast, then the same
+with `--es slow end` or `--es slow start`, which act like the phones above.
+
 ## Connected and keypad
 
 Controls crossfade between incoming, connected and ended (350 ms). The header fades in
