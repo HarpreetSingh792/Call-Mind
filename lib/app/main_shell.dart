@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -5,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../core/haptics/haptics.dart';
 import '../core/contacts/contacts_repository.dart';
 import '../core/diagnostics/lag_diagnostics.dart';
+import '../core/telecom/call_info.dart';
 import '../core/telecom/telecom_bridge.dart';
 import '../features/contacts/contact_details_screen.dart';
 import '../features/contacts/contacts_screen.dart';
@@ -51,6 +54,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   final _backdrop = BackdropKey();
 
+  late final StreamSubscription<CallSnapshot> _calling;
+
   /// Built once, so switching tabs (a rebuild of this shell) doesn't rebuild the Calls list.
   // Scrolling Calls by hand drops the keypad so the list has the screen.
   late final Widget _calls = NotificationListener<ScrollStartNotification>(
@@ -74,6 +79,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _calling = TelecomBridge.instance.callState.listen(CallLogRepository.instance.callsChanged, onError: (Object _) {});
     // A cold start opens on Calls without a resume event or a tab tap.
     CallLogRepository.instance.markMissedSeen();
     // `tel:` links open on the keypad with the number filled in.
@@ -127,6 +133,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    CallLogRepository.instance.refresh();
     if (_tab == 0) CallLogRepository.instance.markMissedSeen();
     // Not over a page or another dialog.
     if (!Navigator.of(context).canPop()) askForFullScreen(context);
@@ -158,6 +165,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _calling.cancel();
     TelecomBridge.instance.onDialIntent = null;
     TelecomBridge.instance.onOpenRecents = null;
     TelecomBridge.instance.onContactAction = null;
