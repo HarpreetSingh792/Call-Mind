@@ -1216,6 +1216,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Fonctionne uniquement si les Live Alerts du téléphone acceptent d\'autres apps et sont activées pour One Dialer';
 
   @override
+  String get answerInBannerNoIsland =>
+      'L\'appel reste dans les notifications ; appuyez dessus pour ouvrir l\'écran d\'appel';
+
+  @override
   String get fullScreen => 'Plein écran';
 
   @override

@@ -2132,6 +2132,12 @@ abstract class AppLocalizations {
   /// **'Works only if your phone\'s Live Alerts allow other apps and are on for One Dialer'**
   String get answerInBannerRealme;
 
+  /// No description provided for @answerInBannerNoIsland.
+  ///
+  /// In en, this message translates to:
+  /// **'The call stays in your notifications; tap it to open the call screen'**
+  String get answerInBannerNoIsland;
+
   /// No description provided for @fullScreen.
   ///
   /// In en, this message translates to:

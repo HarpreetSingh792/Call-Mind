@@ -1234,6 +1234,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Работает, только если Live Alerts на телефоне поддерживают другие приложения и включены для One Dialer';
 
   @override
+  String get answerInBannerNoIsland =>
+      'Вызов остаётся в уведомлениях; нажмите на него, чтобы открыть экран вызова';
+
+  @override
   String get fullScreen => 'Во весь экран';
 
   @override

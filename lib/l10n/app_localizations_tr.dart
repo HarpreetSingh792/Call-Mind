@@ -1206,6 +1206,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Yalnızca telefonunuzun Live Alerts özelliği diğer uygulamalara izin veriyorsa ve One Dialer için açıksa çalışır';
 
   @override
+  String get answerInBannerNoIsland =>
+      'Arama bildirimlerinizde kalır; arama ekranını açmak için dokunun';
+
+  @override
   String get fullScreen => 'Tam ekran';
 
   @override

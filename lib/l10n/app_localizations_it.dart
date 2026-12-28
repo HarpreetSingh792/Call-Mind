@@ -1215,6 +1215,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Funziona solo se le Live Alerts del telefono accettano altre app e sono attive per One Dialer';
 
   @override
+  String get answerInBannerNoIsland =>
+      'La chiamata resta tra le notifiche; toccala per aprire la schermata di chiamata';
+
+  @override
   String get fullScreen => 'Schermo intero';
 
   @override
