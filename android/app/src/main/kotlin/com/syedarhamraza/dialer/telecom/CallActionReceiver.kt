@@ -51,7 +51,10 @@ class CallActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             // vivo's island card, or the banner while unlocked: the call carries on in the
             // ongoing notification, no call screen.
-            ACTION_ANSWER_IN_ISLAND -> call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            ACTION_ANSWER_IN_ISLAND -> {
+                call.answer(VideoProfile.STATE_AUDIO_ONLY)
+                RingWatch.answered()
+            }
             ACTION_DECLINE -> call.reject(false, null)
             ACTION_HANG_UP -> call.disconnect()
             ACTION_SPEAKER -> CallManager.service?.let {

@@ -1206,6 +1206,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Works only if your phone\'s Live Alerts allow other apps and are on for One Dialer';
 
   @override
+  String get answerInBannerNoIsland =>
+      'The call stays in your notifications; tap it to open the call screen';
+
+  @override
   String get fullScreen => 'Full screen';
 
   @override

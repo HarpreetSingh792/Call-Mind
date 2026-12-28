@@ -337,6 +337,7 @@
   "answerInBanner": "إبقاء المكالمات المُجابة في الشريط",
   "answerInBannerSubtitle": "إبقاء المكالمة صغيرة أعلى الشاشة",
   "answerInBannerRealme": "يعمل فقط إذا كانت ميزة Live Alerts في هاتفك تسمح بالتطبيقات الأخرى ومفعّلة لـ One Dialer",
+  "answerInBannerNoIsland": "تبقى المكالمة في الإشعارات؛ اضغط عليها لفتح شاشة المكالمة",
   "fullScreen": "ملء الشاشة",
   "announceCalls": "نطق المكالمات الواردة",
   "announceCallsSubtitle": "ينطق اسم المتصل أثناء الرنين",
