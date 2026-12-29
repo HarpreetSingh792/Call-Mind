@@ -92,6 +92,27 @@ class DialerContact extends T9Entry {
   String get id => super.id!;
 }
 
+/// Orders two lowercased names as [String.compareTo] does, except that ґ, ё, є, і and ї, whose code
+/// points come after я, take their places in the alphabet: after г, е and и.
+int compareNames(String a, String b) {
+  final shorter = a.length < b.length ? a.length : b.length;
+  for (var i = 0; i < shorter; i++) {
+    final x = a.codeUnitAt(i), y = b.codeUnitAt(i);
+    if (x != y) return _place(x).compareTo(_place(y));
+  }
+  return a.length.compareTo(b.length);
+}
+
+/// A letter's place, with room after each code point for the letters that follow it.
+int _place(int letter) => switch (letter) {
+  0x0491 => 0x0433 * 4 + 1, // ґ after г
+  0x0451 => 0x0435 * 4 + 1, // ё after е
+  0x0454 => 0x0435 * 4 + 2, // є after е and ё
+  0x0456 => 0x0438 * 4 + 1, // і after и
+  0x0457 => 0x0438 * 4 + 2, // ї after і
+  _ => letter * 4,
+};
+
 /// One phone row of a contact; [shown] is [number] spaced.
 typedef _PhoneRow = ({String number, String shown, String label, bool isPrimary});
 
@@ -287,7 +308,7 @@ class ContactsRepository {
         if (found.isEmpty || round != _lookupRound) return; // nobody, or the calls already ended
         final ids = {for (final c in contacts.value) c.id};
         final entries = [...contacts.value, ...found.where((c) => ids.add(c.id))]
-          ..sort((a, b) => a.sortKey.compareTo(b.sortKey));
+          ..sort((a, b) => compareNames(a.sortKey, b.sortKey));
         _aliases[key] = found.first;
         _publish(entries);
       } on Object {
@@ -426,7 +447,7 @@ class ContactsRepository {
   /// [rows] as contacts sorted for the list, copies collapsed; runs on any isolate.
   static List<DialerContact> _sorted(List<List<Object?>> rows, String order, String sortBy) {
     final entries = collapseCopies(entriesFrom(rows, order: order, sortBy: sortBy));
-    entries.sort((a, b) => a.sortKey.compareTo(b.sortKey));
+    entries.sort((a, b) => compareNames(a.sortKey, b.sortKey));
     return entries;
   }
 
