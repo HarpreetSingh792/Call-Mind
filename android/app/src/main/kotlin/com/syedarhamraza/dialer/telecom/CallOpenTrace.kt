@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -28,7 +30,7 @@ object CallOpenTrace {
     /** Every step, so a report never carries a stale key from an earlier call (-1 = didn't happen). */
     private val steps = listOf(
         "process_started", "app_created", "screened", "added", "notified", "start_requested", "engine_ready", "activity_created", "activity_started",
-        "activity_resumed", "first_frame", "fallback_banner", "locked_start", "ringing_ended",
+        "activity_resumed", "background_ready", "first_frame", "fallback_banner", "locked_start", "ringing_ended",
     )
 
     /** A total past this is slow: users notice from about 1 s. */
@@ -89,6 +91,8 @@ object CallOpenTrace {
             trace.put("notifications_on", manager.areNotificationsEnabled())
                 .put("full_screen_allowed", CallNotifications.fullScreenAllowed(context))
                 .put("xiaomi_popups_allowed", CallNotifications.xiaomiPopupsAllowed(context))
+                // 0 allowed, 1 or 2 denied, null unreadable: no Xiaomi on Android 16 or 17 has reported a denial yet.
+                .put("xiaomi_ops", CallNotifications.xiaomiOpModes(context).joinToString(","))
                 // Banner style's channel; -1 until a banner was first posted.
                 .put("ring_channel_importance", manager.getNotificationChannel(CallNotifications.CHANNEL_INCOMING)?.importance ?: -1)
                 .put("standby_bucket", context.getSystemService(UsageStatsManager::class.java).appStandbyBucket)
@@ -104,10 +108,19 @@ object CallOpenTrace {
      */
     fun last(): JSONObject? = runCatching { JSONObject(trace.toString()) }.getOrNull()
 
-    /** The call screen drew its first frame: the trace is complete. */
+    /** The call screen drew its first frame: the trace is complete once its background is there too. */
     fun shown() {
         mark("first_frame")
-        finish("shown")
+        val id = callId ?: return
+        if (trace.has("background_ready")) return finish("shown")
+        // It has 300 ms before Auto stands in; a second covers a busy phone.
+        Handler(Looper.getMainLooper()).postDelayed({ if (callId == id) finish("shown") }, 1_000)
+    }
+
+    /** What the ringing call shows behind the caller is ready to draw. */
+    fun backgroundReady() {
+        mark("background_ready")
+        if (trace.has("first_frame")) finish("shown")
     }
 
     /** [id] stopped ringing (answered from the notification, declined, missed) before the screen drew. */
@@ -155,20 +168,22 @@ object CallOpenTrace {
         // all Crashlytics events and hid real crashes.
         val failed = reason.startsWith("rang silently") || reason.startsWith("screen never drew")
         if (!failed && Random.nextInt(20) != 0) return
-        runCatching {
-            // Firebase starts in the background (DialerApplication); long done by now, but never drop a report to it.
-            com.syedarhamraza.dialer.DialerApplication.awaitFirebase()
-            val crashlytics = FirebaseCrashlytics.getInstance()
-            steps.forEach { crashlytics.setCustomKey("call_open_$it", t.optLong(it, -1)) }
-            listOf("style", "outcome").forEach { crashlytics.setCustomKey("call_open_$it", t.optString(it)) }
-            listOf(
-                "screen_expected", "locked", "screen_off", "engine_cold", "main_engine_running", "dnd",
-                "notifications_on", "full_screen_allowed", "xiaomi_popups_allowed", "background_restricted",
-            ).forEach { crashlytics.setCustomKey("call_open_$it", t.optBoolean(it)) }
-            listOf("ring_channel_importance", "standby_bucket").forEach { crashlytics.setCustomKey("call_open_$it", t.optInt(it, -1)) }
-            crashlytics.log("call_open $t")
-            crashlytics.recordException(SlowIncomingCall("${t.optString("style")}: $reason"))
-        } // No Firebase (no google-services.json): nothing to send to.
+        // Off the main thread: this can be what starts Firebase.
+        Thread { runCatching { send(t, reason) } }.start() // No Firebase (no google-services.json): nothing to send to.
+    }
+
+    private fun send(t: JSONObject, reason: String) {
+        com.syedarhamraza.dialer.DialerApplication.awaitFirebase()
+        val crashlytics = FirebaseCrashlytics.getInstance()
+        steps.forEach { crashlytics.setCustomKey("call_open_$it", t.optLong(it, -1)) }
+        listOf("style", "outcome", "xiaomi_ops").forEach { crashlytics.setCustomKey("call_open_$it", t.optString(it)) }
+        listOf(
+            "screen_expected", "locked", "screen_off", "engine_cold", "main_engine_running", "dnd",
+            "notifications_on", "full_screen_allowed", "xiaomi_popups_allowed", "background_restricted",
+        ).forEach { crashlytics.setCustomKey("call_open_$it", t.optBoolean(it)) }
+        listOf("ring_channel_importance", "standby_bucket").forEach { crashlytics.setCustomKey("call_open_$it", t.optInt(it, -1)) }
+        crashlytics.log("call_open $t")
+        crashlytics.recordException(SlowIncomingCall("${t.optString("style")}: $reason"))
     }
 
     // To watch it on a test phone: adb shell setprop log.tag.OneDialerCallOpen DEBUG

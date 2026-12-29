@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../features/blocking/blocking_repository.dart';
 import '../../features/keypad/t9.dart';
 import '../../features/recents/call_log.dart';
 import '../../features/recents/call_log_repository.dart';
@@ -32,6 +33,25 @@ class DialerContact extends T9Entry {
     this.photoId,
     this.photoKey,
   });
+
+  /// From [_toJson].
+  factory DialerContact._fromJson(List<Object?> json) => DialerContact(
+    id: json[0] as String,
+    name: json[1] as String,
+    numbers: (json[2] as List).cast<String>(),
+    shownNumbers: (json[3] as List).cast<String>(),
+    labels: (json[4] as List).cast<String>(),
+    isFavorite: json[5] as bool,
+    primaryIndex: json[6] as int,
+    sortKey: json[7] as String?,
+    accounts: (json[8] as List).cast<String>(),
+    photoId: json[9] as int?,
+    photoKey: json[10] as String?,
+  );
+
+  List<Object?> _toJson() => [
+    id, name, numbers, shownNumbers, labels, isFavorite, primaryIndex, _sortKey, accounts, photoId, photoKey, //
+  ];
 
   /// "Mobile", "Home", ... for each of [numbers], same order.
   final List<String> labels;
@@ -71,6 +91,27 @@ class DialerContact extends T9Entry {
   @override
   String get id => super.id!;
 }
+
+/// Orders two lowercased names as [String.compareTo] does, except that ґ, ё, є, і and ї, whose code
+/// points come after я, take their places in the alphabet: after г, е and и.
+int compareNames(String a, String b) {
+  final shorter = a.length < b.length ? a.length : b.length;
+  for (var i = 0; i < shorter; i++) {
+    final x = a.codeUnitAt(i), y = b.codeUnitAt(i);
+    if (x != y) return _place(x).compareTo(_place(y));
+  }
+  return a.length.compareTo(b.length);
+}
+
+/// A letter's place, with room after each code point for the letters that follow it.
+int _place(int letter) => switch (letter) {
+  0x0491 => 0x0433 * 4 + 1, // ґ after г
+  0x0451 => 0x0435 * 4 + 1, // ё after е
+  0x0454 => 0x0435 * 4 + 2, // є after е and ё
+  0x0456 => 0x0438 * 4 + 1, // і after и
+  0x0457 => 0x0438 * 4 + 2, // ї after і
+  _ => letter * 4,
+};
 
 /// One phone row of a contact; [shown] is [number] spaced.
 typedef _PhoneRow = ({String number, String shown, String label, bool isPrimary});
@@ -140,13 +181,7 @@ class ContactsRepository {
   @visibleForTesting
   Future<void> showSaved() async {
     try {
-      final file = await cacheFile();
-      final prefs = DialerPrefs.instance;
-      final order = prefs.nameOrder.value, sortBy = prefs.sortBy.value;
-      // Read and sorted on another isolate: thousands of contacts held up the first frames.
-      final entries = await Isolate.run(
-        () => _sorted((jsonDecode(file.readAsStringSync()) as List).cast<List<Object?>>(), order, sortBy),
-      );
+      final entries = await _parse(await (await cacheFile()).readAsBytes());
       if (_answered) return; // the real read already answered
       _showEntries(entries);
     } catch (_) {
@@ -154,12 +189,92 @@ class ContactsRepository {
     }
   }
 
-  Future<void> _saveCache(List<List<Object?>>? rows) async {
+  /// [json] (`ContactsSource.kt`'s rows) as [_sorted] contacts.
+  Future<List<DialerContact>> _parse(Uint8List json) {
+    final prefs = DialerPrefs.instance;
+    return _parseRows(json, prefs.nameOrder.value, prefs.sortBy.value, numberHome);
+  }
+
+  static Future<List<DialerContact>> _parseRows(
+    Uint8List json,
+    String order,
+    String sortBy,
+    ({String code, String trunk})? home,
+  ) async {
+    List<DialerContact> read() {
+      numberHome = home; // another isolate starts without it, and would match numbers differently
+      return _sorted((jsonDecode(utf8.decode(json)) as List).cast<List<Object?>>(), order, sortBy);
+    }
+
+    // Thousands of contacts held up the frames being drawn. A few hundred take less time here than
+    // another isolate takes to start.
+    return json.length > 200 * 1024 ? Isolate.run(read) : read();
+  }
+
+  Future<void> _saveCache(Uint8List? json) async {
     try {
       final file = await cacheFile();
-      rows == null ? await file.delete() : await file.writeAsString(jsonEncode(rows));
+      if (json != null) {
+        await file.writeAsBytes(json);
+        return;
+      }
+      await (await _callersFile()).delete().catchError((Object _) => file);
+      await file.delete();
     } catch (_) {
       // Best effort: the next changed read writes it again.
+    }
+  }
+
+  /// What the first rows of Recents need, small enough to read before the first frame: the whole
+  /// copy ([showSaved]) lands after it, and names and photos popped into rows already on screen.
+  static Future<File> _callersFile() async => File('${(await cacheFile()).parent.path}/callers.json');
+
+  /// How many callers' photos [saveCallers] keeps: more than a screen of rows.
+  static const _savedPhotos = 20;
+
+  /// Keeps the newest callers' contacts and photos, and the block list, for the next cold start.
+  /// Called as the app leaves the screen and when contacts change.
+  Future<void> saveCallers() async {
+    if (!_answered) return; // nothing newer than what's saved
+    final callers = <String, DialerContact>{};
+    for (final call in CallLogRepository.instance.calls.value.take(CallLogRepository.startupCalls)) {
+      if (contactFor(call.number) case final contact?) callers[contact.id] = contact;
+    }
+    final json = jsonEncode({
+      'contacts': [for (final c in callers.values) c._toJson()],
+      'photos': {
+        for (final id in callers.keys.take(_savedPhotos))
+          if (_thumbnails[id] case final photo?) id: base64Encode(photo),
+      },
+      'blocked': BlockingRepository.instance.numbers.value,
+    });
+    try {
+      await (await _callersFile()).writeAsString(json);
+    } on FileSystemException {
+      // Best effort: names then arrive a moment after the first frame.
+    }
+  }
+
+  /// Before the first frame, once [numberHome] is known: rows find their contact ([contactFor]) and
+  /// photo. [contacts] stays empty, since these are only some of them. Capped as the call log's copy is.
+  Future<void> preloadCallers() => _showCallers().timeout(const Duration(milliseconds: 150), onTimeout: () {});
+
+  Future<void> _showCallers() async {
+    try {
+      if (!await FlutterContacts.permissions.has(PermissionType.read)) return;
+      final saved = jsonDecode(await (await _callersFile()).readAsString()) as Map<String, Object?>;
+      if (loaded) return;
+      final callers = [
+        for (final c in saved['contacts']! as List) DialerContact._fromJson((c as List).cast<Object?>()),
+      ];
+      _byNumber = _index(callers);
+      _shown = {for (final c in callers) c.id: c};
+      (saved['photos']! as Map<String, Object?>).forEach((id, photo) {
+        _thumbnails[id] = base64Decode(photo! as String);
+      });
+      BlockingRepository.instance.preload((saved['blocked']! as List).cast<String>());
+    } catch (_) {
+      // First launch, or unreadable: rows fill in as the contacts load.
     }
   }
 
@@ -193,7 +308,7 @@ class ContactsRepository {
         if (found.isEmpty || round != _lookupRound) return; // nobody, or the calls already ended
         final ids = {for (final c in contacts.value) c.id};
         final entries = [...contacts.value, ...found.where((c) => ids.add(c.id))]
-          ..sort((a, b) => a.sortKey.compareTo(b.sortKey));
+          ..sort((a, b) => compareNames(a.sortKey, b.sortKey));
         _aliases[key] = found.first;
         _publish(entries);
       } on Object {
@@ -309,12 +424,16 @@ class ContactsRepository {
     try {
       // After the call log's read: both go to the same provider, and side by side each took seconds.
       await CallLogRepository.instance.settled;
-      final rows = await TelecomBridge.instance.getContacts();
+      final json = await TelecomBridge.instance.getContacts();
+      final entries = await _parse(json);
       // A newer load started while this one read: its result is the one to show, whichever lands last.
       if (load != _loads) return;
       _answered = true;
       // Saved only when the list changed: Android rewrites contacts after every call.
-      if (_show(rows)) _saveCache(rows).ignore();
+      if (_showEntries(entries)) {
+        _saveCache(json).ignore();
+        saveCallers().ignore(); // now, so a contact moved to the private vault leaves both copies
+      }
       revision.value++;
     } on PlatformException catch (e, stack) {
       // Samsung's contacts provider on Android 15 can refuse the read (LOG_COMPAT_CHANGE) on
@@ -325,16 +444,10 @@ class ContactsRepository {
     }
   }
 
-  /// Publishes `ContactsSource.kt`'s [rows]; whether any contact changed.
-  bool _show(List<List<Object?>> rows) {
-    final prefs = DialerPrefs.instance;
-    return _showEntries(_sorted(rows, prefs.nameOrder.value, prefs.sortBy.value));
-  }
-
   /// [rows] as contacts sorted for the list, copies collapsed; runs on any isolate.
   static List<DialerContact> _sorted(List<List<Object?>> rows, String order, String sortBy) {
     final entries = collapseCopies(entriesFrom(rows, order: order, sortBy: sortBy));
-    entries.sort((a, b) => a.sortKey.compareTo(b.sortKey));
+    entries.sort((a, b) => compareNames(a.sortKey, b.sortKey));
     return entries;
   }
 
@@ -525,6 +638,11 @@ class ContactsRepository {
   void debugReload(List<DialerContact> entries) => _showEntries(entries);
 
   void _publish(List<DialerContact> entries) {
+    _byNumber = _index(entries);
+    contacts.value = entries;
+  }
+
+  static Map<String, DialerContact> _index(List<DialerContact> entries) {
     // Several contacts can share a number (duplicates across accounts); the first by name wins.
     final byNumber = <String, DialerContact>{};
     for (final e in entries) {
@@ -532,8 +650,7 @@ class ContactsRepository {
         byNumber.putIfAbsent(numberKey(n), () => e);
       }
     }
-    _byNumber = byNumber;
-    contacts.value = entries;
+    return byNumber;
   }
 
   /// Linked accounts (Google, WhatsApp, ...) each carry a copy of the same number; keep one. Chat

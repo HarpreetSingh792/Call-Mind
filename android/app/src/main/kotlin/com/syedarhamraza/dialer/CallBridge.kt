@@ -26,6 +26,7 @@ import com.syedarhamraza.dialer.telecom.BlockingPrefs
 import com.syedarhamraza.dialer.telecom.CallNotifications
 import com.syedarhamraza.dialer.telecom.CallLogSource
 import com.syedarhamraza.dialer.telecom.CallManager
+import com.syedarhamraza.dialer.telecom.CallOpenTrace
 import com.syedarhamraza.dialer.telecom.ContactsSource
 import com.syedarhamraza.dialer.telecom.MissedCallNotifier
 import com.syedarhamraza.dialer.telecom.NumberDisplay
@@ -63,22 +64,10 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
     private val main = Handler(Looper.getMainLooper())
 
     private val callLogObserver = object : ContentObserver(main) {
-        override fun onChange(selfChange: Boolean) {
-            val marked = seenMark
-            if (marked == null || android.os.SystemClock.uptimeMillis() > marked.second) {
-                return methods.invokeMethod("onCallLogChanged", null)
-            }
-            // Maybe only our own "seen" mark, which Recents doesn't show: re-reading the whole log for
-            // it took seconds on some phones. A call logged or deleted meanwhile changes the shape.
-            Thread {
-                val changed = runCatching { CallLogSource.shape(context) != marked.first }.getOrDefault(true)
-                if (changed) main.post { seenMark = null; methods.invokeMethod("onCallLogChanged", null) }
-            }.start()
-        }
+        // Every one, our own "seen" mark's too: only Dart knows which calls Recents already shows.
+        override fun onChange(selfChange: Boolean) = methods.invokeMethod("onCallLogChanged", null)
     }
 
-    /** The log's shape just after [CallLogSource.markMissedRead] marked calls seen, and until when it counts. */
-    @Volatile private var seenMark: Pair<Pair<Long, Int>, Long>? = null
     private var watchingCallLog = false
 
     /** Set by [MainActivity]: starts another app's screen from the activity rather than the application. */
@@ -186,6 +175,19 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
     private fun dispatch(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isDefaultDialer" -> result.success(isDefaultDialer())
+            // Starts Firebase, then its plugins in this engine (cached under its name).
+            "startReporting" -> Thread {
+                DialerApplication.awaitFirebase()
+                // Crashlytics' plugin looks up its build ID in our own APKs on the main thread, where opening
+                // them froze the app for 50 ms. Java shares a zip that's already open, so they're opened here.
+                val apks = context.applicationInfo.run { listOf(sourceDir) + splitSourceDirs.orEmpty() }
+                    .mapNotNull { runCatching { java.util.zip.ZipFile(it) }.getOrNull() }
+                main.post {
+                    io.flutter.embedding.engine.FlutterEngineCache.getInstance().get(engineName)?.let(Engines::registerRest)
+                    apks.forEach { runCatching { it.close() } }
+                    result.success(null)
+                }
+            }.start()
             "requestDefaultDialer" -> requestRole(RoleManager.ROLE_DIALER, result)
             // Android only lets the call-screening role holder screen calls, even for the default dialer.
             "requestScreeningRole" -> requestRole(RoleManager.ROLE_CALL_SCREENING, result)
@@ -200,10 +202,20 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
                 inBackground(result) { CallLogSource.delete(context, ids) }
             }
             "markMissedRead" -> inBackground(result) {
-                // Set before marking: the change it fires can arrive before the update returns.
-                seenMark = CallLogSource.shape(context) to android.os.SystemClock.uptimeMillis() + 2_000
-                if (CallLogSource.markMissedRead(context) == 0) seenMark = null
-                MissedCallNotifier.cancel(context)
+                // Not seen under the lock screen, where the app resumes for a moment as the call screen
+                // closes. Asked twice: just after unlocking it can still say locked.
+                val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+                if (keyguard.isKeyguardLocked) android.os.SystemClock.sleep(1_000)
+                if (keyguard.isKeyguardLocked) return@inBackground null
+                CallLogSource.markMissedRead(context).also { MissedCallNotifier.cancel(context) }
+            }
+            // Its own thread, not the call log's queue: it must not wait behind a slow read of the whole log.
+            "getNewestCalls" -> inBackground(result) {
+                val start = android.os.SystemClock.uptimeMillis()
+                CallLogSource.newest(context, call.argument<Number>("id")!!.toLong(), call.argument<Number>("count")!!.toInt())
+                    // For the stale list report: whether this process is new.
+                    ?.plus("processMs" to android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis())
+                    .also { LagDiagnostics.operation(engineName, "call_log_newest", android.os.SystemClock.uptimeMillis() - start) }
             }
             "getPhotos" -> inBackground(result) {
                 // Its own thread: behind the contacts or call-log read (seconds), avatars waited for it.
@@ -409,6 +421,10 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
                 com.syedarhamraza.dialer.telecom.CallPrefs.write(context, call.argument<String>("key")!!, call.argument<Any>("value"))
                 result.success(null)
             }
+            "callBackgroundReady" -> {
+                CallOpenTrace.backgroundReady()
+                result.success(null)
+            }
             "openDialer" -> {
                 // "Add call": the keypad places the next call and Telecom holds the current one.
                 // An empty tel: lands on Calls with the keypad up, whichever tab was open.
@@ -526,7 +542,9 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
                     main.post { watchCallLog() }
                     CallLogSource.query(context)
                 }
-                "getContacts" -> ContactsSource.query(context)
+                // As JSON bytes: Dart unpacks them on another isolate, where a list of rows was unpacked on
+                // its UI thread (over 50 ms with thousands of contacts). Dart saves the same bytes.
+                "getContacts" -> org.json.JSONObject.wrap(ContactsSource.query(context)).toString().toByteArray()
                 "lookupContacts" -> ContactsSource.lookup(context, call.argument<String>("number").orEmpty())
                 else -> return result.notImplemented()
             }
@@ -734,6 +752,8 @@ class CallBridge(private val context: Context, messenger: BinaryMessenger, priva
             else -> listOf(intent)
         }
         val opened = intents.any { runCatching { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+        // Being fixed: the next locked call says whether it worked.
+        if (opened && page == "xiaomiPermissions") CallNotifications.noteLockScreenRefused(context, false)
         // A link (a contact's address, email or website) stays out of the message: errors can reach Crashlytics.
         if (opened) result.success(null) else result.error("NO_ACTIVITY", if (page?.startsWith("url:") == true) "url" else page, null)
     }

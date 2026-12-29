@@ -10,6 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   Map<String, dynamic> arb(String locale) =>
       jsonDecode(File('lib/l10n/app_$locale.arb').readAsStringSync()) as Map<String, dynamic>;
+  Set<String?> androidStrings(String folder) => RegExp(r'<(?:string|plurals|string-array) name="(\w+)"')
+      .allMatches(File('android/app/src/main/res/$folder/strings.xml').readAsStringSync())
+      .map((m) => m[1])
+      .toSet();
 
   final template = arb('en');
   final keys = template.keys.where((k) => !k.startsWith('@')).toSet();
@@ -34,7 +38,8 @@ void main() {
     });
 
     test('$locale has the Android notification strings', () {
-      expect(File('android/app/src/main/res/values-$locale/strings.xml').existsSync(), isTrue);
+      // A string English no longer has fails the release build's lint, which CI's debug build never runs.
+      expect(androidStrings('values-$locale'), androidStrings('values'));
     });
   }
 
@@ -75,7 +80,17 @@ void main() {
 
   test('every language names itself and translates the tabs', () {
     final names = {for (final l in AppLocalizations.supportedLocales) lookupAppLocalizations(l).languageName};
-    expect(names, {'English', 'Italiano', 'Русский', 'Español', 'Türkçe', 'Deutsch', 'العربية', 'Français'});
+    expect(names, {
+      'English',
+      'Italiano',
+      'Русский',
+      'Español',
+      'Türkçe',
+      'Deutsch',
+      'العربية',
+      'Français',
+      'Українська',
+    });
     expect(lookupAppLocalizations(const Locale('de')).navCalls, 'Anrufe');
     expect(lookupAppLocalizations(const Locale('tr')).navContacts, 'Kişiler');
     expect(lookupAppLocalizations(const Locale('es')).callTypeMissed, 'Llamada perdida');
@@ -87,6 +102,16 @@ void main() {
     expect(ar.contactsCount(2), 'جهتا اتصال');
     expect(ar.contactsCount(5), '5 جهات اتصال');
     expect(ar.contactsCount(11), '11 جهة اتصال');
+  });
+
+  test('Ukrainian uses its one, few and many forms', () {
+    final uk = lookupAppLocalizations(const Locale('uk'));
+    expect(uk.contactsCount(1), '1 контакт');
+    expect(uk.contactsCount(3), '3 контакти');
+    expect(uk.contactsCount(5), '5 контактів');
+    expect(uk.contactsCount(11), '11 контактів');
+    expect(uk.contactsCount(21), '21 контакт');
+    expect(uk.autoDeleteDays(30), 'Через 30 днів');
   });
 
   test('Russian uses its one, few and many forms', () {

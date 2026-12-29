@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:dialer/app/main_shell.dart';
+import 'package:dialer/core/contacts/contacts_repository.dart';
 import 'package:dialer/core/prefs/dialer_prefs.dart';
+import 'package:dialer/features/contacts/contacts_screen.dart';
 import 'package:dialer/features/keypad/keypad_screen.dart';
 import 'package:dialer/features/recents/call_log.dart';
 import 'package:dialer/features/recents/call_log_repository.dart';
@@ -68,6 +70,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Call'), findsOneWidget);
     expect(input.value, '5');
+  });
+
+  testWidgets('Contacts waits for its contacts or a tap, so it never holds up the first frame', (tester) async {
+    final contacts = find.byType(ContactsScreen, skipOffstage: false);
+    final revision = ContactsRepository.instance.revision..value = 0;
+    await open(tester);
+    expect(contacts, findsNothing);
+    revision.value++;
+    await tester.pump();
+    expect(contacts, findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    revision.value = 0;
+    await open(tester);
+    expect(contacts, findsNothing);
+    await tester.tap(find.descendant(of: find.byType(OneUIFloatingNavBar), matching: find.text('Contacts')));
+    await tester.pump();
+    expect(find.byType(ContactsScreen), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  // Android can start the app before its window has a size.
+  testWidgets('opening in a window with no size yet throws nothing, and the header is there once it has one', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = Size.zero;
+    await open(tester);
+    expect(tester.takeException(), isNull);
+    tester.view.reset();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.more_vert_rounded).hitTestable(), findsOneWidget);
   });
 
   testWidgets('scrolling Calls by hand drops the keypad', (tester) async {
@@ -238,6 +272,38 @@ void main() {
       expect((placed.arguments as Map)['simId'], 'b');
     });
   }
+
+  testWidgets('a ringing call has a green button that opens it, gone once the call is', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const calls = EventChannel('com.syedarhamraza.dialer/call_state');
+    late MockStreamHandlerEventSink phone;
+    messenger.setMockStreamHandler(
+      calls,
+      MockStreamHandler.inline(
+        onListen: (_, events) {
+          phone = events;
+          events.success({
+            'calls': [
+              {'id': 'call-0', 'state': 'ringing', 'number': '0300 1234567'},
+            ],
+          });
+        },
+      ),
+    );
+    final native = <String>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('com.syedarhamraza.dialer/telecom'), (call) async {
+      native.add(call.method);
+      return null;
+    });
+    await open(tester);
+    await tester.tap(find.byTooltip('Return to call'));
+    expect(native, contains('showInCallScreen'));
+
+    phone.success({'calls': <Object?>[]});
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Return to call'), findsNothing);
+    await tester.pump(const Duration(seconds: 4)); // Calls looks for the ended call a few times
+  });
 
   testWidgets('the menu grows from its button, runs an item, and closes on Back', (tester) async {
     await open(tester);

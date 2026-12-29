@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderBox, RenderSliverList, SliverMultiBoxAdaptorParentData;
 import 'package:flutter/services.dart';
 
 import '../../app/layout.dart';
@@ -56,11 +57,12 @@ class _RecentsScreenState extends State<RecentsScreen> {
   final _repo = CallLogRepository.instance;
   final _menuKey = GlobalKey();
   final _searchKey = GlobalKey();
+  final _listKey = GlobalKey();
   CallFilter _filter = CallFilter.all;
 
   /// One Recorder is installed and set up: ⋮ then offers Recordings.
   bool _hasRecordings = false;
-  bool _hideBlocked = true;
+  bool _hideBlocked = DialerPrefs.instance.hideBlocked;
   Set<int>? _selected; // call ids; null when not selecting
 
   /// Bumped when the selection changes but selection mode doesn't, so only the
@@ -72,7 +74,7 @@ class _RecentsScreenState extends State<RecentsScreen> {
   final _collapse = TitleCollapse(titleTop: 0);
 
   /// Saved call notes by number key, shown under the rows' numbers.
-  Map<String, List<(DateTime, String)>> _notes = const {};
+  Map<String, List<(DateTime, String)>> _notes = DialerPrefs.instance.notes;
 
   @override
   void initState() {
@@ -84,7 +86,30 @@ class _RecentsScreenState extends State<RecentsScreen> {
     DialerPrefs.instance.changes.addListener(_loadPrefs);
     // The call screen saves notes in its own engine; a call being logged is the cue to look.
     _repo.calls.addListener(_loadNotes);
+    _repo.calls.addListener(_keepPlace);
     _loadPrefs();
+  }
+
+  /// New calls go on top; scrolled down and at rest, the rows being read stay where they are.
+  void _keepPlace() {
+    final context = _listKey.currentContext;
+    final list = context?.findRenderObject();
+    if (list is! RenderSliverList || !list.attached) return;
+    final position = Scrollable.of(context!).position;
+    if (position.isScrollingNotifier.value) return;
+    final before = [for (final (_, groups) in _days) ...groups];
+    final after = [for (final (_, groups) in _groupedDays) ...groups];
+    for (RenderBox? row = list.firstChild; row != null; row = list.childAfter(row)) {
+      final at = row.parentData! as SliverMultiBoxAdaptorParentData;
+      if (at.layoutOffset! + row.size.height <= list.constraints.scrollOffset) continue; // above the screen
+      final i = at.index!;
+      if (i == 0 || i >= before.length) return; // at the top, new calls simply appear
+      // A caller who called again moved to the top: the next row says how far the rest went.
+      final now = after.indexWhere((g) => g.latest.id == before[i].latest.id);
+      if (now < 0) continue;
+      if (now != i) position.correctBy((now - i) * row.size.height);
+      return;
+    }
   }
 
   Future<void> _loadNotes() async {
@@ -114,6 +139,7 @@ class _RecentsScreenState extends State<RecentsScreen> {
   void dispose() {
     DialerPrefs.instance.changes.removeListener(_loadPrefs);
     _repo.calls.removeListener(_loadNotes);
+    _repo.calls.removeListener(_keepPlace);
     _selectionChanged.dispose();
     _collapse.dispose();
     super.dispose();
@@ -155,7 +181,7 @@ class _RecentsScreenState extends State<RecentsScreen> {
     final ids = group.calls.map((c) => c.id);
     final entering = _selected == null;
     final selected = _selected ??= {};
-    if (ids.every(selected.contains)) {
+    if (_isTicked(group)) {
       selected.removeAll(ids);
     } else {
       selected.addAll(ids);
@@ -204,7 +230,11 @@ class _RecentsScreenState extends State<RecentsScreen> {
   /// Rows (call groups), which is what the user sees and counts.
   Iterable<CallGroup> get _rows => _groupedDays.expand((d) => d.$2);
 
-  int get _selectedRows => _rows.where((g) => _selected?.contains(g.latest.id) ?? false).length;
+  /// Any of its calls, so a ticked caller's row stays ticked when they call again; that new call
+  /// isn't ticked, and Delete leaves it.
+  bool _isTicked(CallGroup group) => _selected != null && group.calls.any((c) => _selected!.contains(c.id));
+
+  int get _selectedRows => _rows.where(_isTicked).length;
 
   bool get _allSelected => _selected != null && _rows.isNotEmpty && _selectedRows == _rows.length;
 
@@ -227,10 +257,9 @@ class _RecentsScreenState extends State<RecentsScreen> {
   }
 
   Future<void> _blockSelected() async {
-    final ids = _selected ?? const {};
     final numbers = {
       for (final g in _rows)
-        if (ids.contains(g.latest.id) && !g.latest.isPrivate && g.latest.number.isNotEmpty) g.latest.number,
+        if (_isTicked(g) && !g.latest.isPrivate && g.latest.number.isNotEmpty) g.latest.number,
     };
     if (numbers.isEmpty) return;
     final ok = await showCosConfirm(
@@ -434,6 +463,7 @@ class _RecentsScreenState extends State<RecentsScreen> {
                     else
                       // Lazy: only the rows on screen are built.
                       SliverList.builder(
+                        key: _listKey,
                         itemCount: groups.length,
                         itemBuilder: (context, i) => _row(context, groups, i, now),
                       ),
@@ -525,11 +555,12 @@ class _RecentsScreenState extends State<RecentsScreen> {
               // Only the box and the background listen to selection taps; the rest of the row stays built.
               selectMark: ValueListenableBuilder(
                 valueListenable: _selectionChanged,
-                builder: (context, _, _) => SelectMark(selected: _selected?.contains(call.id), gap: 8, end: 12),
+                builder: (context, _, _) =>
+                    SelectMark(selected: _selected == null ? null : _isTicked(group), gap: 8, end: 12),
               ),
               highlight: ValueListenableBuilder(
                 valueListenable: _selectionChanged,
-                builder: (context, _, _) => SelectHighlight(selected: _selected?.contains(call.id) ?? false),
+                builder: (context, _, _) => SelectHighlight(selected: _isTicked(group)),
               ),
               onTap: () => tap(row),
               onInfo: details,

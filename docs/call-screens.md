@@ -1,14 +1,13 @@
 # Call screen presentation
 
 Incoming, dialing, connected, held, conference, private, and ended calls share a
-backdrop: `CallBackdrop` paints a soft aurora in hues around the caller's avatar
-colour (blue, teal and violet for private, conference and unknown calls) under
-black fades at the top and bottom, which ease to an even dim while the keypad is
-open. The system wallpaper is not used: `InCallTheme` is an opaque black window
+backdrop: `CallBackdrop` draws the background chosen for the call (see
+[Backgrounds](#backgrounds)) under fades at the top and bottom, which ease to an
+even dim while the keypad is open. The system wallpaper is not used: `InCallTheme` is an opaque black window
 and Flutter runs opaque. (Showing the wallpaper behind a translucent window, blurred
 by the compositor, was tried and removed: over the home screen vivo's open
 animation showed the home screen or black through the window before the
-wallpaper.) Contacts' photos only appear in the header circle.
+wallpaper.)
 
 The layout follows ColorOS 17. For a contact with a photo, the name, number and
 status sit at the top on the left with the photo in a plain circle on the right
@@ -33,13 +32,70 @@ chrome stays OneSpend's, without glass.
 `InCallScreen` subscribes to the existing Telecom snapshot stream. Presentation
 is split across four files:
 
-- `call_screen_widgets.dart`: the backdrop, caller header, status line and
-  held-call chip.
+- `call_screen_widgets.dart`: the caller header, status line and held-call chip.
 - `call_controls.dart`: solid action circles (`CallBody`) on the package's `GlassButton` press feel, the audio sheet, and
   `PressScale`.
 - `call_control_panel.dart`: the control/keypad morph, DTMF, and the fixed
   bottom row.
 - `incoming_controls.dart`: the draggable Answer and Decline balls and the message pill.
+
+## Backgrounds
+
+Settings › Call settings › Call background and each contact's page open the same page
+(`CallBackgroundScreen`): three cards, Gradient, Contact photo and Your photo, and the one in
+the middle is the choice. Until a photo is picked, Your photo shows the made-up caller's. A contact's page has a card before them, Same as all calls, which saves
+nothing of their own. Nothing is saved until Apply. A tap on the middle card opens Preview, as does
+the button in its top right corner, which is among the others where it would cover the caller
+(`_cornerFits`: a foldable's inside, a short window). The editor's icons (`EditorGlyph`, also on Move
+and scale) are our own: solid white over a dimmer layer, about half as wide as their button. A
+picked photo fills its button, then draws in as a white ring forms, with ColorOS's own timing
+(`PickRing`); a picked colour or style keeps its size and the ring grows around it, green in Effects.
+
+- **What is saved** (`CallBackground`, one string per contact id or `all` in `DialerPrefs`):
+  `gradient:<pattern>,<colour>`, `contact:<blur>,<style>` or `photo:<file>,<blur>,<style>[,<framing>]`,
+  a photo's with `,<button colour>` last unless it's Main.
+  `parse` also reads what older versions saved, so an update or an old backup keeps every choice:
+  `color:<argb>` is Aurora in that exact colour, `auto:` Aurora in Auto, and Blur & dim
+  (`contact:soft`, `soft:<file>`) blur step 4.
+- **What a call shows** (`callLook`): the contact's own choice, else the one for all calls, else
+  Aurora in Auto. Auto takes the caller's own colour, from their photo or else their avatar, with a
+  second one from the photo only if it's a neighbour, so it stays in one family as the named colours do and
+  also stands in for a photo that is missing or can't be read.
+- **Answer buttons**: Buttons on all calls' page is Settings › Answer buttons. On a contact's page
+  it's theirs alone (`answer_style_<contact id>`), kept only while it differs from all calls', and
+  gone with Same as all calls. A call takes it before its background is ready (`CallBackgrounds.answerStyle`)
+  and never later, so the buttons can't change under a finger.
+- **Button colour** (`ButtonTint`, for photos at full call screen effects, in Effects and under the
+  buttons in Preview's On call):
+  Main is the colour most of the photo has, Vivid the one that stands out the most (a red jumper
+  under a pale sky), Blend what's behind the buttons and Clear plain grey glass. `PhotoMood` measures
+  all four at once, so changing it draws no picture again.
+- **Gradients** (`call_gradients.dart`): Aurora, Bloom and Haze in 17 colours or Auto, ported from
+  the design's own script. They are still pictures.
+- **Pictures** (`CallPictures`): each gradient, photo, blur and frosted copy is painted into an
+  image once, a photo decoded no larger than the screen, and frames only draw those images. No
+  blur, filter or gradient runs per frame. How dark the fades are over a photo is measured from it
+  (`PhotoMood`), so white text reads on any photo; `test/call_contrast_test.dart` measures every
+  word and icon over every gradient, style and blur step.
+- **On a call** (`CallBackgrounds.prepare`): the call screen's engine reads the choice afresh for
+  each call after an idle phone, so a change shows on the next one. A ringing call waits at most
+  300 ms (`patience`) for its background; past that Auto shows and the real one fades in. Once the
+  call is over and the screen hidden, the engine lets every picture go but the last gradient (`rest`).
+- **Files**: the framed photo is `files/call_bg/<contact id or all>-<millis>.jpg`. The whole photo
+  behind it, at most about 8 MP, has the same name in `files/call_bg_full/`, so Resize can zoom back
+  out. Android's cloud backup leaves that folder out (25 MB for the whole app); our own backup takes
+  as many of them as fit in its 64 MB. A photo from before originals were kept opens as it was cut.
+- **Cards and preview** (`call_sample.dart`, `CallPreviewScreen`): the real `CallBackdrop` and
+  `CallSession` with a made-up call (`CallSample`), untouchable, so they can't drift from a real call
+  or reach one. `test/call_background_screen_test.dart` fails if anything in them calls Android. They
+  are as big as on a call whatever Settings › Display size says, since the call screen's engine never
+  reads it (`DesignWidth.asOnCall`, `CallMiniature`). Preview grows out of its card and shrinks back
+  (`CardPageRoute`), drawn from one snapshot of the call while it moves. Its buttons are the app's
+  header glass, which slides off the top instead of fading, over a dark shade that goes with it.
+- **Reports**: `reportFailure` with a fixed name (`call_bg_*`, `photo_*`, `call_preview`,
+  `settings_restore`) and a cause in our own words, never the error's text: files are named after
+  contact ids. The kind, pattern, colour, blur, style, answer buttons and effects level go along as
+  keys, and `call_open_background_ready` in the slow incoming call trace says when it was ready.
 
 ## Telecom fields
 
@@ -125,6 +181,52 @@ its travel; the other ball also blurs as it goes (up to 8 px, not with call scre
   action as the tap and the down one as a custom action. `IncomingControls` is keyed per call, as
   the cached engine keeps the screen between calls.
 
+### Staying reachable while it rings
+
+A banner can go before the call does, and no app is told. So `telecom/RingWatch.kt` looks again every
+6 s until the call stops ringing (`ringStep` decides, `RingWatchTest` covers it):
+
+- A vivo without its island (below Android 16, or switched off), unlocked, with the call screen not in
+  front: the banner is posted again. That includes one the user swiped away, since Android doesn't say
+  which it was. Only there: no other phone was reported to hide it, and each post could open ColorOS's
+  capsule or HyperOS's island again. `RingingCallUnreachable` shows whether another phone needs it.
+- Everywhere else, a ringing notification that's gone altogether is put back, once.
+- Where no banner can show (notifications off, or their pop-up turned down): the call screen opens,
+  until it has been in front once for this call.
+- Ringer silenced with a key, or Do Not Disturb keeping the call quiet: only a missing notification is
+  put back. While Do Not Disturb is on, the notification names its caller's number (never a hidden or
+  vault one), so the banner gets through by the same rule as the ring.
+- Locked, or in vivo's island: nothing, as those stay up by themselves.
+
+Opening One Dialer goes to the ringing call (`MainActivity.onStart`), except within 2 s of leaving the
+call screen, and the nav bar's green button shows for a ringing call too. Both open it as Full screen
+style does, so no banner stays on top (`DialerInCallService.openRinging`). Leaving the call screen while
+it rings brings the banner back.
+
+Answer opens the call screen, unless Settings › Incoming calls › Keep answered calls in the banner is on
+and the call has somewhere to stay (`keepsAnswered`): vivo's island, its notification on a vivo without
+one, or a Live Alert. It starts off where the banner may just vanish and leave the call in the shade
+(`keepsAnsweredAtFirst`: realme, and a vivo below Android 16 or with its island off), which testers took
+for a lost call; others chose it, so it stays a setting there. A banner answer gives the call a full
+6 s to connect before `RingWatch` looks again, so the ringing banner doesn't come back under it.
+
+### When a call ends
+
+A call is over once its state is `STATE_DISCONNECTED` (`CallManager`'s callback), as in AOSP Dialer, not at
+`onCallRemoved`, which a slow phone may never get: Telecom unbinds 2 s after the last call, and Android drops
+it if the app hasn't handled the end by then. "Call ended" then stayed up until the next call.
+
+- Already over when it's added (the app was slow to start): an incoming one opens nothing. Android 14 and
+  older never send `onCallRemoved` for it.
+- Nobody answered (`rangOut`, whatever reason the phone gives): the call screen closes at once, leaving
+  the lock screen and the missed-call notification. The ringing card or vivo's island goes at the same time.
+- Any other call: the screen says why it ended for 2 s, or 0.6 s if you hung up.
+- Missed calls count as seen only while the phone is unlocked (`CallBridge`'s `markMissedRead`): closing
+  the call screen resumes an app left open under the lock screen for a moment, which cleared the notification.
+
+To see it on a phone, lock it and add `--ei missed_after 5` to the fake Test line's broadcast, then the same
+with `--es slow end` or `--es slow start`, which act like the phones above.
+
 ## Connected and keypad
 
 Controls crossfade between incoming, connected and ended (350 ms). The header fades in
@@ -134,8 +236,8 @@ The header sits slightly above the centre of the space the controls leave.
 - **Action circles** (`CallAction`):
   - The frosted `CallBody` finish (milky wash, edge glow lit from below, 3D lips along the top and bottom), shared with keypad keys. Nothing is blurred.
   - **Wallpaper colour (Full call screen effects only)**, as on ColorOS 17, where the controls take the contact photo's colour:
-    - `callShade` is the wallpaper's deep colour: a photo's main colour (`photoTones`, measured once from a 24 px copy in `_PhotoFill._measure`, cached in `_PhotoFill.shadeOf`) or the aurora's. `CallBackdrop` darkens the lower half of its fades toward it instead of black, and hands it to the controls as `CallTone`.
-    - A photo's frosted copy under the controls (`_PhotoPainter`, `tint`) is blurred twice as softly and washed in a far wider, darker, more saturated blur of the photo, fading in from 48% to 80% of the height, so the buttons sit on the photo's own deep colour, lighter toward the top and with no edge. The frost itself fades in from 48% to 68%.
+    - `callShade` is the wallpaper's deep colour: a photo's main colour (`photoTones`, measured once with the rest of its `PhotoMood`) or the gradient's. A photo's is only as strong as the part of it that has colour, as shown (none at a twentieth, all from a quarter on; near black doesn't count), so a face in a grey street or a Black & white photo gives plain grey glass, not brown. `CallBackdrop` darkens the lower half of its fades toward it instead of black, and hands it to the controls as `CallTone`.
+    - A photo's frosted copy under the controls (`CallPhoto.frost`, `tint`) is blurred twice as softly and washed in a far wider, darker, more saturated blur of the photo, fading in from 48% to 80% of the height, so the buttons sit on the photo's own deep colour, lighter toward the top and with no edge. The frost itself fades in from 48% to 68%.
     - `CallFrost` passes the `CallTone` to `TintedCallBody.tint`: the wash is a rich shade of it (`_milk`) rather than white, and the edge glow, lips and highlights a pale one (`_pale`), on the round buttons and the in-call keys alike. Round buttons also get `shine`: a top-left highlight, a shade toward the bottom and an inner glow from the rim toward the centre in the glass's colour.
     - Reduced and Off, the main app's keypad, and the solid buttons (End, Answer, Decline, a lit control) are unchanged.
   - Turning an action on grows a white fill out from the icon on the bouncy glass spring (`GlassSpringCurve`). The icon colour animates and the icon crossfades.

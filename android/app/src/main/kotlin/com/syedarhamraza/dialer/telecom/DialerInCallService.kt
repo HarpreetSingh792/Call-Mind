@@ -44,8 +44,10 @@ class DialerInCallService : InCallService() {
      */
     private val onUnlocked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // Shown before the phone was locked: it may be coming back up with the unlock.
+            if (InCallActivity.isLeft) return CallNotifications.restoreIfLeft(context)
             if (InCallActivity.isFullScreen || InCallActivity.isOpening) return
-            val (id, call) = CallManager.all().firstOrNull { CallManager.stateOf(it.second) == Call.STATE_RINGING } ?: return
+            val (id, call) = CallManager.ringing ?: return
             val service = this@DialerInCallService
             val openScreen = CallPrefs.read(service)["incomingStyle"] == "full" || !CallNotifications.popsUp(service, unlocked = true)
             CallNotifications.showIncoming(service, id, call, screenOpening = openScreen)
@@ -79,6 +81,7 @@ class DialerInCallService : InCallService() {
         CallFlash.stop()
         CallAnnouncer.release(this)
         handler.removeCallbacksAndMessages(null)
+        RingWatch.stop()
         CallManager.removeListener(onCallsChanged)
         RecorderCompanion.unwatch(this)
         unregisterReceiver(onUnlocked)
@@ -93,6 +96,12 @@ class DialerInCallService : InCallService() {
         // Before the call is added: its notification may turn the screen on.
         pocketGuard = !getSystemService(PowerManager::class.java).isInteractive
         val id = CallManager.onCallAdded(call)
+        if (CallManager.stateOf(call) == Call.STATE_DISCONNECTED) {
+            // Over before the app heard of it (a slow start). Android 14 and older never take it back.
+            onCallRemoved(call)
+            // One to you is the missed-call notification's to tell; one you made says why it failed.
+            if (call.details.callDirection == Call.Details.DIRECTION_INCOMING) return
+        }
         if (CallManager.stateOf(call) == Call.STATE_RINGING) {
             val prefs = CallPrefs.read(this)
             // Incoming: the ringing notification puts it on screen (a banner, or over the lock screen
@@ -125,6 +134,8 @@ class DialerInCallService : InCallService() {
             } else if (!unlocked && !InCallActivity.isFullScreen) {
                 openIfLockScreenWont(call)
             }
+            if (!unlocked && !InCallActivity.isFullScreen) noteIfLockScreenRefuses(call)
+            RingWatch.start(this)
             CallAnnouncer.start(this, call)
             if (prefs["autoAnswer"] == true && CallManager.all().size == 1 && headsetConnected()) {
                 handler.postDelayed({
@@ -150,12 +161,29 @@ class DialerInCallService : InCallService() {
      */
     private fun openIfLockScreenWont(call: Call) {
         handler.postDelayed({
-            if (InCallActivity.isFullScreen || InCallActivity.isOpening || CallManager.idOf(call) == null ||
+            // Left before this call rang (Home, then a second call): not one on its way up for it.
+            val opening = InCallActivity.isOpening && !(InCallActivity.isLeft && !RingWatch.screenSeen)
+            if (InCallActivity.isFullScreen || opening || CallManager.idOf(call) == null ||
                 CallManager.stateOf(call) != Call.STATE_RINGING || !CallAnnouncer.dndLetsItRing(this, call)
             ) return@postDelayed
             CallOpenTrace.mark("locked_start")
             InCallActivity.start(this)
         }, 2000)
+    }
+
+    /**
+     * Once every try above has had its time: did the call screen open? Xiaomi drops the start without
+     * an error, so this is how One Dialer learns to ask for its lock screen permission.
+     */
+    private fun noteIfLockScreenRefuses(call: Call) {
+        handler.postDelayed({
+            lockScreenRefused(
+                ringing = CallManager.idOf(call) != null && CallManager.stateOf(call) == Call.STATE_RINGING,
+                locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+                dndLetsItRing = CallAnnouncer.dndLetsItRing(this, call),
+                screenOpened = InCallActivity.isOpen,
+            )?.let { CallNotifications.noteLockScreenRefused(this, it) }
+        }, 5000)
     }
 
     /** If Android blocked the call screen, ring with the banner after all rather than silently. */
@@ -174,7 +202,9 @@ class DialerInCallService : InCallService() {
         }, 1500)
     }
 
+    /** From [CallManager] once a call is over; Telecom's own, if it comes, then finds it handled. */
     override fun onCallRemoved(call: Call) {
+        if (CallManager.idOf(call) == null) return
         CallOpenTrace.ringingEnded(CallManager.idOf(call))
         CallManager.onCallRemoved(call)
         if (CallManager.all().none { (_, c) -> CallManager.stateOf(c) == Call.STATE_RINGING }) {
@@ -215,25 +245,32 @@ class DialerInCallService : InCallService() {
     private fun headsetConnected() = getSystemService(AudioManager::class.java)
         .getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { CallPrefs.isHeadset(it.type) }
 
-    /** The user silenced the ringer (a volume or power key): the announcement goes quiet too. */
+    /** The user silenced the ringer (a volume or power key): the announcement and the banner go quiet too. */
     override fun onSilenceRinger() {
         CallAnnouncer.stop(this)
+        RingWatch.silence()
     }
 
     /** TelecomManager.showInCallScreen (the return-to-call banner) lands here; without it nothing opens. */
     override fun onBringToForeground(showDialpad: Boolean) {
-        if (CallManager.all().isNotEmpty()) InCallActivity.start(this)
+        if (CallManager.ringing != null) openRinging() else if (CallManager.all().isNotEmpty()) InCallActivity.start(this)
+    }
+
+    /**
+     * Opens the ringing call's screen from the app (its green button, or One Dialer coming to the
+     * front) as Full screen style does: the banner goes first, and is back if the screen can't open.
+     */
+    fun openRinging() {
+        val (id, call) = CallManager.ringing ?: return
+        CallNotifications.showIncoming(this, id, call, screenOpening = true, refresh = true)
+        InCallActivity.start(this)
+        fallBackToBanner(id, call, secondChance = true)
     }
 
     @Deprecated("Replaced by onCallEndpointChanged on API 34+, still delivered on all versions")
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         CallManager.notifyChanged()
     }
-
-    /** One of our activities is the one on screen. */
-    private fun appInFront() = ActivityManager.RunningAppProcessInfo().also {
-        ActivityManager.getMyMemoryState(it)
-    }.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
 
     /** Screen off at the ear; see [proximityWanted]. */
     fun updateProximity() {
@@ -250,6 +287,18 @@ class DialerInCallService : InCallService() {
         if (!wanted && lock.isHeld) lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
     }
 }
+
+/** One of our activities is the one on screen. */
+internal fun appInFront() = ActivityManager.RunningAppProcessInfo().also {
+    ActivityManager.getMyMemoryState(it)
+}.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+
+/**
+ * Whether a locked phone refused the call screen, or null when this call can't tell: it stopped
+ * ringing or the phone was unlocked first, or Do Not Disturb kept it quiet on purpose.
+ */
+internal fun lockScreenRefused(ringing: Boolean, locked: Boolean, dndLetsItRing: Boolean, screenOpened: Boolean): Boolean? =
+    if (ringing && locked && dndLetsItRing) !screenOpened else null
 
 /**
  * Whether the ear sensor runs, as in vivo's and Android's own phone apps: on the earpiece only (a

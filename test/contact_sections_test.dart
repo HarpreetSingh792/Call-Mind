@@ -18,6 +18,25 @@ void main() {
     expect(s.last.$2.single.name, '123 Taxi');
   });
 
+  test('Russian and Ukrainian names have their own letters, between A–Z and Arabic', () {
+    final names = [
+      '123 Taxi', 'Яна', 'Їжак', 'عمر', 'Іван', 'Ґалаґан', 'Йосип', 'Zara', 'Євген', 'Ёлка', 'Жанна', //
+      'Гриценко', 'Денис', 'Егор', 'Инна', 'Adam', 'Ђорђе',
+    ];
+    final s = sectionContacts([for (final n in names) c(n)]);
+    expect([for (final (l, _) in s) l].join(' '), 'A Z Г Ґ Д Е Ё Є Ж И І Ї Й Я ع #');
+    expect(s.last.$2.map((x) => x.name), ['123 Taxi', 'Ђорђе']); // letters of other languages
+  });
+
+  test('names sort by the Russian and Ukrainian alphabets, and others as before', () {
+    List<String> sorted(List<String> names) => names..sort(compareNames);
+    expect(sorted(['дяченко', 'дмитро', 'діана', 'денис', 'дина']), ['денис', 'дина', 'діана', 'дмитро', 'дяченко']);
+    expect(sorted(['яна', 'їжак', 'іван', 'ігор', 'инна', 'йосип']), ['инна', 'іван', 'ігор', 'їжак', 'йосип', 'яна']);
+    expect(sorted(['алёна', 'алена', 'алжан', 'але']), ['але', 'алена', 'алёна', 'алжан']);
+    final others = ['zara', 'ali', 'al', 'عمر', '123 taxi', 'émile', 'яна', 'адам', ''];
+    expect(sorted([...others]), [...others]..sort());
+  });
+
   test('favourites follow the saved order, new ones after by name, missing ids skipped', () {
     final favs = [c('Ali'), c('Bilal'), c('Sara'), c('Zara')];
     final ordered = orderFavourites(favs, ['Zara', 'Gone', 'Ali', 'Zara']);

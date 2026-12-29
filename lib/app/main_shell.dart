@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../core/haptics/haptics.dart';
+import '../core/contacts/contacts_repository.dart';
 import '../core/diagnostics/lag_diagnostics.dart';
+import '../core/telecom/call_info.dart';
 import '../core/telecom/telecom_bridge.dart';
 import '../features/contacts/contact_details_screen.dart';
 import '../features/contacts/contacts_screen.dart';
@@ -43,7 +47,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   // While New contact is out of the + (the card is the button).
   final _addHidden = ValueNotifier(false);
   int _tab = 0;
+
+  /// Contacts is built when it's opened or its contacts are read: built unseen in the first frame, it
+  /// held that up on slow phones.
+  bool _contactsBuilt = ContactsRepository.instance.revision.value > 0;
+
   final _backdrop = BackdropKey();
+
+  late final StreamSubscription<CallSnapshot> _calling;
+  bool _wasAway = false;
 
   /// Built once, so switching tabs (a rebuild of this shell) doesn't rebuild the Calls list.
   // Scrolling Calls by hand drops the keypad so the list has the screen.
@@ -68,6 +80,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _calling = TelecomBridge.instance.callState.listen(CallLogRepository.instance.callsChanged, onError: (Object _) {});
     // A cold start opens on Calls without a resume event or a tab tap.
     CallLogRepository.instance.markMissedSeen();
     // `tel:` links open on the keypad with the number filled in.
@@ -92,6 +105,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           .then((_) => mounted ? askForFullScreen(context) : null);
     });
     OneUIEffectsController.instance.suggestReduce.addListener(_suggestReduce);
+    ContactsRepository.instance.revision.addListener(_buildContacts);
+  }
+
+  void _buildContacts() {
+    if (!_contactsBuilt) setState(() => _contactsBuilt = true);
   }
 
   void _suggestReduce() {
@@ -115,14 +133,24 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _tab == 0) CallLogRepository.instance.markMissedSeen();
+    _wasAway |= state == AppLifecycleState.hidden; // not just under the notification shade
+    if (state != AppLifecycleState.resumed) return;
+    if (_wasAway) CallLogRepository.instance.returned();
+    _wasAway = false;
+    CallLogRepository.instance.refresh();
+    if (_tab == 0) CallLogRepository.instance.markMissedSeen();
+    // Not over a page or another dialog.
+    if (!Navigator.of(context).canPop()) askForFullScreen(context);
   }
 
   void _select(int tab) {
     LagDiagnostics.instance.screen(tab == 0 ? 'calls' : 'contacts');
     LagDiagnostics.instance.action(tab == 0 ? DiagnosticAction.tabCalls : DiagnosticAction.tabContacts);
     if (!mounted) return;
-    setState(() => _tab = tab);
+    setState(() {
+      _tab = tab;
+      _contactsBuilt |= tab == 1;
+    });
     if (tab == 0) CallLogRepository.instance.markMissedSeen();
   }
 
@@ -141,10 +169,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _calling.cancel();
     TelecomBridge.instance.onDialIntent = null;
     TelecomBridge.instance.onOpenRecents = null;
     TelecomBridge.instance.onContactAction = null;
     OneUIEffectsController.instance.suggestReduce.removeListener(_suggestReduce);
+    ContactsRepository.instance.revision.removeListener(_buildContacts);
     _input.dispose();
     _keypadOpen.dispose();
     _addHidden.dispose();
@@ -177,7 +207,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             ),
             child: Stack(
               children: [
-                IndexedStack(index: _tab, children: [_calls, const ContactsScreen()]),
+                IndexedStack(
+                  index: _tab,
+                  children: [_calls, _contactsBuilt ? const ContactsScreen() : const SizedBox.shrink()],
+                ),
                 Offstage(
                   offstage: _tab != 0,
                   child: KeypadScreen(input: _input, open: _keypadOpen, isActive: _tab == 0),
