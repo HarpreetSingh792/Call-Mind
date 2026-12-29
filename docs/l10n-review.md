@@ -189,3 +189,15 @@ Contributed by LordStark2328 (pull request #402) for One Dialer's `app_uk.arb`, 
 | `recorder.sections` both, trouble | Name Android's Developer options rows (Options pour les développeurs, Débogage sans fil, Numéro de build, Associer l'appareil avec un code d'association, Infos sur l'appli › Autoriser les paramètres restreints) and One Recorder's own labels (Enregistrer les deux voix, Prêt, Démarrer, Associer automatiquement, Saisir le code, Batterie : sans restriction); they must match Android's French Settings and One Recorder's `values-fr`. |
 | `stage.headline` ("Les appels, en verre.") and `screens` titles | Giant words on the first screen. |
 | `join.group.text`, `join.tester.text`, `faq` "Quitter le programme" | Quote Google Groups' and Play's French buttons (Rejoindre le groupe, Devenir testeur, Télécharger sur Google Play); check what those pages really say in French. |
+
+## Ukrainian (website)
+
+`site/i18n/uk.ts`, written to the app terms of the contributed `app_uk.arb` (LordStark2328, pull request #402), not yet checked by a native speaker. Check in this order:
+
+| Key | Why |
+| --- | --- |
+| `safety`, `meta.safety*`, `footer.safety`, the FAQ's "Чи безпечний One Dialer?", the "ask-ai" section | The safety page. Claims about permissions and data must stay exact and match the privacy policy; check Android's Ukrainian Settings path (Налаштування › Додатки › One Dialer › Дозволи) and Play's Ukrainian name for "Data safety" (Безпека даних). The AI prompt should read like something a person would type; keep its file paths and the link exactly as they are. |
+| `recorder.sections` privacy and legal ("Правове застереження"), `recorder.cons` | Legal wording about recording consent. |
+| `recorder.sections` both, trouble | Name Android's settings (Параметри розробника, Налагодження через Wi-Fi, Налагодження USB, Номер складання, Підключати пристрій за допомогою коду підключення, Доступність, Дозволити налаштування з обмеженнями, Дозволити з цього джерела, Місцезнаходження; taken from AOSP 13 to 16) and One Recorder's own labels (Запис обох сторін, Готово, Запустити службу запису, Підключати автоматично, Ввести код, Акумулятор: без обмежень); they must match One Recorder's `values-uk`. |
+| `stage.headline` ("Дзвінки, у склі.") and `screens` titles | Giant words on the first screen. |
+| `play`, `join.group.text`, `join.tester.text`, `faq` "Як вийти з бети?" | Quote Google Groups' and Play's Ukrainian buttons (Завантажити з Google Play, Приєднатися до групи, Стати тестувальником); check what those pages really say in Ukrainian. |
