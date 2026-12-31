@@ -5,7 +5,7 @@ import org.junit.Test
 
 class BlockRulesTest {
     private fun block(hidden: Boolean, contact: Boolean, settings: BlockingSettings, number: String = "03001234567") =
-        BlockRules.shouldBlock(hidden, if (hidden) "" else number, { contact }, settings)
+        BlockRules.shouldBlock(hidden, if (hidden) "" else number, { contact }, settings, NumberKey.Home("92", "0"))
 
     @Test
     fun nothingBlockedByDefault() {
@@ -43,6 +43,9 @@ class BlockRulesTest {
         assertEquals(false, block(hidden = false, contact = false, s, "0311 1234567"))
         val plus = BlockingSettings(prefixes = setOf("+92300"))
         assertEquals(true, block(hidden = false, contact = true, plus, "+92 300 1234567"))
+        assertEquals(true, block(hidden = false, contact = true, plus, "0300 1234567"))
+        val local = BlockingSettings(prefixes = setOf("0300"))
+        assertEquals(true, block(hidden = false, contact = true, local, "+92 300 1234567"))
         assertEquals(false, block(hidden = false, contact = true, plus, "92300 1234567"))
     }
 

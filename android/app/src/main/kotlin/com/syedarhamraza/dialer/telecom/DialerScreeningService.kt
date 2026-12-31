@@ -106,20 +106,32 @@ object BlockRules {
      * always rings, then prefixes block, then the non-contacts rule. [isContact] is only
      * evaluated when the non-contacts rule decides (it's a contacts query).
      */
-    // shortcut: a prefix is matched against the number as the carrier sends it (+92300... vs
-    // 0300...), so "0300" misses an international-form caller; upgrade with libphonenumber
-    // if users ask.
+    /**
+     * Normalize both complete numbers and short prefixes to the same national/international form.
+     * For the SIM's home country, "0300" and "+92300" therefore both match a caller written
+     * as "0300 1234567" or "+92 300 1234567".
+     */
+    fun prefixForm(number: String, home: NumberKey.Home? = NumberKey.home()): String {
+        val trimmed = number.trimStart()
+        val digits = number.filter(Char::isDigit)
+        if (digits.isEmpty()) return ""
+        if (trimmed.startsWith("+") || digits.startsWith("00")) return NumberKey.of(number, home)
+        val trunk = home?.trunk.orEmpty()
+        return if (trunk.isNotEmpty() && digits.startsWith(trunk)) digits.drop(trunk.length) else digits
+    }
+
     fun shouldBlock(
         hiddenNumber: Boolean,
         number: String,
         isContact: () -> Boolean,
         settings: BlockingSettings,
+        home: NumberKey.Home? = NumberKey.home(),
     ): Boolean {
         if (hiddenNumber) return settings.blockHidden || settings.blockNonContacts
         val key = numberKey(number)
         if (key.isNotEmpty() && settings.allowed.any { numberKey(it) == key }) return false
-        val form = prefixForm(number)
-        if (settings.prefixes.any { it.isNotEmpty() && form.startsWith(prefixForm(it)) }) return true
+        val form = prefixForm(number, home)
+        if (settings.prefixes.any { it.isNotEmpty() && form.startsWith(prefixForm(it, home)) }) return true
         return settings.blockNonContacts && !isContact()
     }
 }
