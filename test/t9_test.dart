@@ -16,6 +16,25 @@ void main() {
     expect(t9Search('56463', all).single.nameRange, (0, 6)); // "John D", space skipped
   });
 
+  test('matches T9 substrings inside names after word-prefix matches', () {
+    const lavi = T9Entry(name: 'Lavi', numbers: ['11111']);
+    const myLavi = T9Entry(name: 'My Lavi', numbers: ['22222']);
+    const lavish = T9Entry(name: 'Lavish', numbers: ['33333']);
+    const contacts = [lavish, myLavi, lavi];
+
+    final prefix = t9Search('5284', contacts);
+    expect(prefix.map((m) => m.entry.name), ['Lavish', 'Lavi', 'My Lavi']);
+
+    final middle = t9Search('284', contacts);
+    expect(middle.map((m) => m.entry.name), ['Lavish', 'Lavi', 'My Lavi']);
+    expect(middle.first.nameRange, (1, 4));
+  });
+
+  test('matches a typed contact name as ordinary text', () {
+    const lavi = T9Entry(name: 'Lavi Singh', numbers: ['11111']);
+    expect(t9Search('lavi', [lavi]).single.nameRange, (0, 4));
+  });
+
   test('does not match the middle of a word', () {
     expect(t9Search('46', all), isEmpty); // "hn" inside John
   });

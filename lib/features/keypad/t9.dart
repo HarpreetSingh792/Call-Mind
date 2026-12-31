@@ -132,13 +132,30 @@ List<T9Match> t9Search(String query, Iterable<T9Entry> entries, {int limit = 50}
   final digitsOnly = _allDigits.hasMatch(query);
   final first = <T9Match>[];
   final other = <T9Match>[];
+  final nameSubstrings = <T9Match>[];
   final byNumber = <T9Match>[];
 
   for (final entry in entries) {
     if (entry.numbers.isEmpty) continue;
+
+    // Keep both keypad T9 input and ordinary name text searchable. The latter is useful
+    // when the number field is populated from paste, a contact link, or a hardware keyboard.
+    final text = query.trim().toLowerCase();
+    final textAt = !digitsOnly && RegExp(r'[a-zA-Z]').hasMatch(text)
+        ? entry.name.toLowerCase().indexOf(text)
+        : -1;
     final nameMatch = digitsOnly ? _matchName(query, entry.name) : null;
     if (nameMatch != null) {
       (nameMatch.$1 == 0 ? first : other).add(T9Match(entry: entry, number: entry.numbers.first, nameRange: nameMatch));
+      continue;
+    }
+    if (textAt >= 0) {
+      nameSubstrings.add(T9Match(entry: entry, number: entry.numbers.first, nameRange: (textAt, textAt + text.length)));
+      continue;
+    }
+    final substringMatch = digitsOnly ? _matchNameSubstring(query, entry.name) : null;
+    if (substringMatch != null) {
+      nameSubstrings.add(T9Match(entry: entry, number: entry.numbers.first, nameRange: substringMatch));
       continue;
     }
     for (final (i, number) in entry.numbers.indexed) {
@@ -149,7 +166,7 @@ List<T9Match> t9Search(String query, Iterable<T9Entry> entries, {int limit = 50}
       }
     }
   }
-  return [...first, ...other, ...byNumber].take(limit).toList();
+  return [...first, ...other, ...nameSubstrings, ...byNumber].take(limit).toList();
 }
 
 /// Name characters that carry a digit, with their index in the original name and
@@ -168,6 +185,21 @@ List<(int, String, bool)> _letters(String name) {
     wordStart = false;
   }
   return out;
+}
+
+/// Matches a T9 query anywhere inside a name, including the middle of a word.
+/// Prefix/initial matches are ranked separately by [_matchName] and remain higher priority.
+(int, int)? _matchNameSubstring(String query, String name) {
+  final letters = _letters(name);
+  if (query.isEmpty || query.length > letters.length) return null;
+  for (var start = 0; start + query.length <= letters.length; start++) {
+    var matches = true;
+    for (var offset = 0; offset < query.length && matches; offset++) {
+      matches = letters[start + offset].$2 == query[offset];
+    }
+    if (matches) return (letters[start].$1, letters[start + query.length - 1].$1 + 1);
+  }
+  return null;
 }
 
 (int, int)? _matchName(String query, String name) {
