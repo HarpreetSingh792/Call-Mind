@@ -35,8 +35,10 @@ void main() {
     expect(t9Search('lavi', [lavi]).single.nameRange, (0, 4));
   });
 
-  test('does not match the middle of a word', () {
-    expect(t9Search('46', all), isEmpty); // "hn" inside John
+  test('matches the middle of a word after word-prefix matches', () {
+    final r = t9Search('46', all); // "hn" inside John
+    expect(r.single.entry, john);
+    expect(r.single.nameRange, (2, 4));
   });
 
   test('matches initials', () {

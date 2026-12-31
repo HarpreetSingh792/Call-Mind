@@ -166,6 +166,9 @@ List<T9Match> t9Search(String query, Iterable<T9Entry> entries, {int limit = 50}
       }
     }
   }
+  // Within substring matches, prefer the earliest occurrence in the displayed name.
+  // Keep the original contact order when two matches start at the same position.
+  nameSubstrings.sort((a, b) => a.nameRange!.$1.compareTo(b.nameRange!.$1));
   return [...first, ...other, ...nameSubstrings, ...byNumber].take(limit).toList();
 }
 
