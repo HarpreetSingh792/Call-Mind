@@ -159,7 +159,7 @@ List<T9Match> t9Search(String query, Iterable<T9Entry> entries, {int limit = 50}
     }
     final substringMatch = digitsOnly ? _matchNameSubstring(query, entry.name) : null;
     if (substringMatch != null) {
-      nameSubstrings.add(T9Match(entry: entry, number: entry.numbers.first, nameRange: substringMatch));
+      nameSubstrings.add(T9Match(entry: entry, number: entry.matchNumber, nameRange: substringMatch));
       continue;
     }
     for (final (i, number) in entry.numbers.indexed) {
