@@ -330,6 +330,7 @@ void main() {
         id: 'multi',
         name: 'Lavi Singh',
         numbers: ['03331234567', '03009876543'],
+        shownNumbers: ['0333 1234567', '0300 9876543'],
         labels: ['Mobile', 'Work'],
         primaryIndex: 1,
       ),
