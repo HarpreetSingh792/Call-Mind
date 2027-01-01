@@ -324,6 +324,36 @@ void main() {
     expect(nativeCalls.where((call) => call.method == 'placeCall'), isEmpty);
   });
 
+  testWidgets('a name suggestion selects the contact default number', (tester) async {
+    ContactsRepository.instance.contacts.value = [
+      const DialerContact(
+        id: 'multi',
+        name: 'Lavi Singh',
+        numbers: ['03331234567', '03009876543'],
+        labels: ['Mobile', 'Work'],
+        primaryIndex: 1,
+      ),
+    ];
+    final input = ValueNotifier('5284'); // Lavi on the T9 keypad.
+    final open = ValueNotifier(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: OneUITheme.darkTheme,
+        home: Scaffold(body: KeypadScreen(open: open, input: input)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Lavi Singh'), findsOneWidget);
+    expect(find.text('0300 9876543'), findsOneWidget);
+    await tester.tap(find.text('Lavi Singh'));
+    await tester.pumpAndSettle();
+    expect(input.value, '03009876543');
+    expect(open.value, isTrue);
+    expect(nativeCalls.where((call) => call.method == 'placeCall'), isEmpty);
+  });
+
   test('only a copied phone number fills the keypad', () {
     expect(phoneNumberIn(' +92 300 123-4567\n'), '+923001234567');
     expect(phoneNumberIn('(0300) 1234567'), '03001234567');

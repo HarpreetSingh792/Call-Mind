@@ -79,6 +79,9 @@ class DialerContact extends T9Entry {
   /// The number to call without asking: the default, or the only number. Null means ask.
   String? get callNumber => primaryIndex >= 0 ? numbers[primaryIndex] : (numbers.length == 1 ? numbers.single : null);
 
+  @override
+  String get matchNumber => callNumber ?? numbers.first;
+
   /// [number] (in any form) as this contact's is shown; null when it isn't one of [numbers].
   String? shownFor(String number) {
     final key = numberKey(number);

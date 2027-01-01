@@ -11,6 +11,10 @@ class T9Entry {
   final String name;
   final List<String> numbers;
 
+  /// The number selected when a name (rather than a number) matches. Contacts can
+  /// override this to honour Android's saved default number.
+  String get matchNumber => numbers.first;
+
   /// [numbers] as they're shown (spaced), same order.
   final List<String> shownNumbers;
 }
@@ -146,11 +150,11 @@ List<T9Match> t9Search(String query, Iterable<T9Entry> entries, {int limit = 50}
         : -1;
     final nameMatch = digitsOnly ? _matchName(query, entry.name) : null;
     if (nameMatch != null) {
-      (nameMatch.$1 == 0 ? first : other).add(T9Match(entry: entry, number: entry.numbers.first, nameRange: nameMatch));
+      (nameMatch.$1 == 0 ? first : other).add(T9Match(entry: entry, number: entry.matchNumber, nameRange: nameMatch));
       continue;
     }
     if (textAt >= 0) {
-      nameSubstrings.add(T9Match(entry: entry, number: entry.numbers.first, nameRange: (textAt, textAt + text.length)));
+      nameSubstrings.add(T9Match(entry: entry, number: entry.matchNumber, nameRange: (textAt, textAt + text.length)));
       continue;
     }
     final substringMatch = digitsOnly ? _matchNameSubstring(query, entry.name) : null;
